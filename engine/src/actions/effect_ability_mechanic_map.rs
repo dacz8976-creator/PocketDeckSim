@@ -1047,6 +1047,14 @@ pub(crate) fn basic_abilities_suppressed(state: &State) -> bool {
     (0..2).any(|player| {
         state.enumerate_in_play_pokemon(player).any(|(_, pokemon)| {
             has_ability_mechanic(&pokemon.card, &AbilityMechanic::SuppressBasicAbilities)
+                // A holder that has itself lost its Abilities no longer switches anything off
+                // (Budew's Prickly Powder: "The Defending Pokémon loses all Abilities", with no
+                // stage limit; rules/05 #41). Read from the stored effects, not through the
+                // suppression-aware accessor, so this cannot recurse.
+                && !pokemon
+                    .get_active_effects()
+                    .iter()
+                    .any(|effect| matches!(effect, CardEffect::NoAbilities))
         })
     })
 }

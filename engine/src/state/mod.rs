@@ -1118,8 +1118,9 @@ impl State {
         }
     }
 
-    /// Reconcile currently effective Soothing Wind / Flower Shield sources after a
-    /// board-wide Basic-Ability suppressor has actually left play.
+    /// Reconcile currently effective Soothing Wind / Flower Shield sources after the last
+    /// board-wide Basic-Ability suppressor has left play or has lost its own Abilities (Prickly
+    /// Powder on Alolan Muk).
     pub(crate) fn apply_effective_soothing_wind_for_all_players(&mut self) {
         for player in 0..2 {
             let energy_filters: Vec<Option<EnergyType>> = self.in_play_pokemon[player]

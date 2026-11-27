@@ -92,7 +92,8 @@ pub enum CardEffect {
     /// This Pokémon has no Abilities (Budew's Prickly Powder). Read at the in-play Ability
     /// chokepoint (`get_in_play_ability_mechanic`, through `abilities_switched_off`), exactly like
     /// Alolan Muk's Power of Alchemy. The cards that only ask whether a Pokémon has an Ability
-    /// (`has_any_in_play_ability`) still count it.
+    /// (`has_any_in_play_ability`) still count it. `basic_abilities_suppressed` reads it as well,
+    /// for a Power of Alchemy holder that has lost its own Abilities.
     NoAbilities,
     /// This Pokémon's Retreat Cost is `amount` [C] more (Oranguru's Primate's Trap). Counterpart of
     /// `TurnEffect::ReducedRetreatCost`, but scoped to one Pokémon rather than to a player's turn.

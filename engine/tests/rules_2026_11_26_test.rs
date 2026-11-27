@@ -384,3 +384,89 @@ mod returned_or_shuffled_pokemon {
         assert!(tails.discard_energies[1].is_empty());
     }
 }
+
+/// 4. Alolan Muk's Power of Alchemy stops while Muk's own Ability is switched off. Budew's Prickly
+/// Powder ("The Defending Pokémon loses all Abilities", with no stage limit) can do that to an
+/// Active Alolan Muk. By card text; not seen in a game (rules/05 #41).
+mod power_of_alchemy_switched_off {
+    use deckgym::{
+        actions::{Action, SimpleAction},
+        card_ids::CardId,
+        models::PlayedCard,
+        test_support::{attack_action, get_test_game_with_board},
+    };
+
+    /// Budew faces `opponent_board`, which holds a Giratina ex (Basic; Broken-Space Bellow is used
+    /// from anywhere in play) at `giratina_idx`. Budew uses Prickly Powder or just ends the turn.
+    /// Returns whether the opponent is then offered Giratina ex's Ability.
+    fn giratina_ability_offered(
+        opponent_board: Vec<PlayedCard>,
+        giratina_idx: usize,
+        use_prickly_powder: bool,
+    ) -> bool {
+        let mut game = get_test_game_with_board(
+            vec![PlayedCard::from_id(CardId::B3013Budew)],
+            opponent_board,
+        );
+        if use_prickly_powder {
+            game.apply_action(&Action {
+                actor: 0,
+                action: attack_action(CardId::B3013Budew, 0),
+                is_stack: false,
+            });
+        }
+        game.apply_action(&Action {
+            actor: 0,
+            action: SimpleAction::EndTurn,
+            is_stack: false,
+        });
+        game.play_until_stable();
+
+        let (actor, choices) = game.get_state_clone().generate_possible_actions();
+        assert_eq!(actor, 1);
+        choices.iter().any(
+            |choice| matches!(choice.action, SimpleAction::UseAbility { in_play_idx } if in_play_idx == giratina_idx),
+        )
+    }
+
+    fn muk_active() -> Vec<PlayedCard> {
+        vec![
+            PlayedCard::from_id(CardId::B2097AlolanMuk),
+            PlayedCard::from_id(CardId::A2b035GiratinaEx),
+        ]
+    }
+
+    /// Must change: Prickly Powder hits the Active Alolan Muk, so the Basics get their Abilities back.
+    #[test]
+    fn prickly_powder_on_alolan_muk_switches_power_of_alchemy_off() {
+        assert!(giratina_ability_offered(muk_active(), 1, true));
+    }
+
+    /// Must not change: with no Prickly Powder, Power of Alchemy keeps Giratina ex's Ability off.
+    #[test]
+    fn power_of_alchemy_still_switches_off_a_basic() {
+        assert!(!giratina_ability_offered(muk_active(), 1, false));
+    }
+
+    /// Must not change: Prickly Powder on another Active Pokémon leaves a Benched Alolan Muk's
+    /// Power of Alchemy on.
+    #[test]
+    fn prickly_powder_on_another_pokemon_leaves_power_of_alchemy_on() {
+        let board = vec![
+            PlayedCard::from_id(CardId::A1211Snorlax),
+            PlayedCard::from_id(CardId::B2097AlolanMuk),
+            PlayedCard::from_id(CardId::A2b035GiratinaEx),
+        ];
+        assert!(!giratina_ability_offered(board, 2, true));
+    }
+
+    /// Must not change: with no Alolan Muk in play the Ability is offered.
+    #[test]
+    fn giratina_ability_is_offered_without_alolan_muk() {
+        let board = vec![
+            PlayedCard::from_id(CardId::A1211Snorlax),
+            PlayedCard::from_id(CardId::A2b035GiratinaEx),
+        ];
+        assert!(giratina_ability_offered(board, 1, false));
+    }
+}
