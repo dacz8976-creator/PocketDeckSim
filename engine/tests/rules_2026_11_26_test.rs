@@ -470,3 +470,85 @@ mod power_of_alchemy_switched_off {
         assert!(giratina_ability_offered(board, 1, false));
     }
 }
+
+/// 5. Metal Core Barrier: "takes -50 damage from attacks from your opponent's Pokémon". Nothing
+/// comes off the damage its own side's attack does to it (card text).
+mod metal_core_barrier {
+    use deckgym::{
+        actions::Action,
+        card_ids::CardId,
+        database::get_card_by_enum,
+        models::{EnergyType, PlayedCard},
+        test_support::{attack_action, get_test_game_with_board},
+    };
+
+    fn skarmory_with_barrier() -> PlayedCard {
+        PlayedCard::from_id(CardId::A2111Skarmory)
+            .with_tool(get_card_by_enum(CardId::B2148MetalCoreBarrier))
+    }
+
+    /// Must change: Great Tusk's Shaking Stomp does its 20 to its own Benched Skarmory.
+    #[test]
+    fn the_barrier_does_not_cut_its_own_sides_attack() {
+        let mut game = get_test_game_with_board(
+            vec![
+                PlayedCard::from_id(CardId::B3a034GreatTusk)
+                    .with_energy(vec![EnergyType::Fighting, EnergyType::Fighting]),
+                skarmory_with_barrier(),
+            ],
+            vec![PlayedCard::from_id(CardId::A1211Snorlax)],
+        );
+        game.apply_action(&Action {
+            actor: 0,
+            action: attack_action(CardId::B3a034GreatTusk, 0),
+            is_stack: false,
+        });
+
+        let state = game.get_state_clone();
+        assert_eq!(
+            state.in_play_pokemon[0][1].as_ref().unwrap().get_remaining_hp(),
+            80 - 20
+        );
+    }
+
+    /// Must not change: the opponent's attack is still cut by 50 (Vine Whip, 40, does nothing).
+    #[test]
+    fn the_barrier_still_cuts_the_opponents_attack() {
+        let mut game = get_test_game_with_board(
+            vec![PlayedCard::from_id(CardId::A1001Bulbasaur)
+                .with_energy(vec![EnergyType::Grass, EnergyType::Colorless])],
+            vec![skarmory_with_barrier()],
+        );
+        game.apply_action(&Action {
+            actor: 0,
+            action: attack_action(CardId::A1001Bulbasaur, 0),
+            is_stack: false,
+        });
+
+        assert_eq!(game.get_state_clone().get_active(1).get_remaining_hp(), 80);
+    }
+
+    /// Must not change: without a Barrier the Benched Skarmory takes the same 20.
+    #[test]
+    fn shaking_stomp_does_20_to_a_bench_without_a_barrier() {
+        let mut game = get_test_game_with_board(
+            vec![
+                PlayedCard::from_id(CardId::B3a034GreatTusk)
+                    .with_energy(vec![EnergyType::Fighting, EnergyType::Fighting]),
+                PlayedCard::from_id(CardId::A2111Skarmory),
+            ],
+            vec![PlayedCard::from_id(CardId::A1211Snorlax)],
+        );
+        game.apply_action(&Action {
+            actor: 0,
+            action: attack_action(CardId::B3a034GreatTusk, 0),
+            is_stack: false,
+        });
+
+        let state = game.get_state_clone();
+        assert_eq!(
+            state.in_play_pokemon[0][1].as_ref().unwrap().get_remaining_hp(),
+            80 - 20
+        );
+    }
+}

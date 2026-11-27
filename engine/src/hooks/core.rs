@@ -737,10 +737,14 @@ fn heavy_helmet_reduction(state: &State, owner: usize, defending_pokemon: &Playe
 
 fn get_metal_core_barrier_reduction(
     state: &State,
+    attacking_player: usize,
     (target_player, target_idx): (usize, usize),
     is_from_active_attack: bool,
 ) -> u32 {
-    if !is_from_active_attack {
+    // "...takes -50 damage from attacks from your opponent's Pokémon": nothing comes off the damage
+    // its own side's attack does to it (for example Shaking Stomp, Earthquake or Hailstorm on the
+    // Bench, or the own Pokémon picked for Raging Thunder, Flash Impact or Shadow Hit).
+    if !is_from_active_attack || attacking_player == target_player {
         return 0;
     }
 
@@ -1441,6 +1445,7 @@ fn finite_damage_reductions(
         ),
         metal_core_barrier: get_metal_core_barrier_reduction(
             state,
+            attacking_player,
             target,
             is_from_active_attack,
         ),
