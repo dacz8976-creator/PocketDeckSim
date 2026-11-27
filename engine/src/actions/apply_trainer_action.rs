@@ -1659,22 +1659,26 @@ fn lana_effect(_: &mut StdRng, state: &mut State, action: &Action) {
 
 fn budding_expeditioner_effect(_: &mut StdRng, state: &mut State, action: &Action) {
     // Put your Mew ex in the Active Spot into your hand. Same shape as Koga: the Pokémon and
-    // everything it evolved from go back to hand, its Energy is lost, and the empty Active Spot
-    // forces a promotion (or loses the game if the Bench is empty).
+    // everything it evolved from go back to hand, its Tool and Energy are discarded, and the
+    // empty Active Spot forces a promotion (or loses the game if the Bench is empty).
     return_active_to_hand(state, action.actor);
 }
 
 /// Moves the Active Pokémon (plus its evolution chain) from play back into its owner's hand,
-/// discarding its Energy, then triggers promotion. Shared by Koga and Budding Expeditioner.
+/// then triggers promotion. Shared by Koga and Budding Expeditioner. Its Tool goes to the discard
+/// pile and its Energy to the Energy discard pile, as for Ilima (`apply_return_pokemon_to_hand`;
+/// rules/04 section 6, and Dustin, Nov 26, 2026: "Discard pile is where things are discarded").
+/// Before this both went to no pile.
 fn return_active_to_hand(state: &mut State, player: usize) {
     let active = state.in_play_pokemon[player][0]
-        .as_ref()
+        .take()
         .expect("Active Pokemon should be there when returning it to hand");
     let mut cards_to_collect = active.cards_behind.clone();
     cards_to_collect.push(active.card.clone());
     state.hands[player].extend(cards_to_collect);
-    // Energy disappears
-    state.in_play_pokemon[player][0] = None;
+    state.discard_piles[player].extend(active.attached_tools);
+    state.discard_energies[player].extend(active.attached_energy);
+    state.refresh_hp_bonuses_all();
 
     // if no bench pokemon, finish game as a loss
     state.trigger_promotion_or_declare_winner(player);

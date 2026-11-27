@@ -228,3 +228,159 @@ mod has_an_ability {
         assert!(!team_star_grunt_offered(false, CardId::A1211Snorlax));
     }
 }
+
+/// 3. A Pokémon returned to the hand by Koga or Budding Expeditioner, or shuffled into the deck by
+/// Primal Wingbeat, leaves its Tool in the discard pile and its Energy in the Energy discard pile
+/// (rules/04 section 6; Dustin, Nov 26, 2026: "Discard pile is where things are discarded").
+mod returned_or_shuffled_pokemon {
+    use deckgym::{
+        actions::{try_forecast_action, Action, SimpleAction},
+        card_ids::CardId,
+        database::get_card_by_enum,
+        models::{EnergyType, PlayedCard},
+        test_support::{attack_action, get_test_game_with_board, play_trainer, trainer_from_id},
+        Game, State,
+    };
+    use rand::{rngs::StdRng, SeedableRng};
+
+    /// `active` (with its attachments) Active and a Bulbasaur on the Bench; `trainer` in hand;
+    /// both discard piles empty.
+    fn board(active: PlayedCard, trainer: CardId) -> Game<'static> {
+        let mut game = get_test_game_with_board(
+            vec![active, PlayedCard::from_id(CardId::A1001Bulbasaur)],
+            vec![PlayedCard::from_id(CardId::A1001Bulbasaur)],
+        );
+        let mut state = game.get_state_clone();
+        state.hands[0] = vec![get_card_by_enum(trainer)];
+        state.discard_piles = [vec![], vec![]];
+        state.discard_energies = [vec![], vec![]];
+        game.set_state(state);
+        game
+    }
+
+    fn after_playing(active: PlayedCard, trainer: CardId) -> State {
+        let mut game = board(active, trainer);
+        play_trainer(&mut game, 0, trainer_from_id(trainer));
+        game.get_state_clone()
+    }
+
+    fn promotion_is_asked(state: &State) -> bool {
+        let (actor, choices) = state.generate_possible_actions();
+        actor == 0
+            && !choices.is_empty()
+            && choices
+                .iter()
+                .all(|a| matches!(a.action, SimpleAction::Promote { player: 0, .. }))
+    }
+
+    /// Must change: Koga on a Muk holding a Giant Cape and two Energy.
+    #[test]
+    fn koga_discards_the_tool_and_the_energy() {
+        let state = after_playing(
+            PlayedCard::from_id(CardId::A1175Muk)
+                .with_energy(vec![EnergyType::Darkness, EnergyType::Darkness])
+                .with_tool(get_card_by_enum(CardId::A2147GiantCape)),
+            CardId::A1222Koga,
+        );
+        assert!(state.hands[0].contains(&get_card_by_enum(CardId::A1175Muk)));
+        assert!(!state.hands[0].contains(&get_card_by_enum(CardId::A2147GiantCape)));
+        assert!(state.discard_piles[0].contains(&get_card_by_enum(CardId::A2147GiantCape)));
+        assert_eq!(
+            state.discard_energies[0],
+            vec![EnergyType::Darkness, EnergyType::Darkness]
+        );
+        assert!(promotion_is_asked(&state));
+    }
+
+    /// Must not change: Koga on a Muk with nothing attached. Muk returns, nothing else moves.
+    #[test]
+    fn koga_with_nothing_attached_moves_only_the_pokemon() {
+        let state = after_playing(PlayedCard::from_id(CardId::A1175Muk), CardId::A1222Koga);
+        assert!(state.hands[0].contains(&get_card_by_enum(CardId::A1175Muk)));
+        assert!(!state.discard_piles[0].contains(&get_card_by_enum(CardId::A2147GiantCape)));
+        assert!(state.discard_energies[0].is_empty());
+        assert!(promotion_is_asked(&state));
+    }
+
+    /// Must change: Budding Expeditioner on a Mew ex holding a Giant Cape and one Energy.
+    #[test]
+    fn budding_expeditioner_discards_the_tool_and_the_energy() {
+        let state = after_playing(
+            PlayedCard::from_id(CardId::A1a032MewEx)
+                .with_energy(vec![EnergyType::Psychic])
+                .with_tool(get_card_by_enum(CardId::A2147GiantCape)),
+            CardId::A1a066BuddingExpeditioner,
+        );
+        assert!(state.hands[0].contains(&get_card_by_enum(CardId::A1a032MewEx)));
+        assert!(state.discard_piles[0].contains(&get_card_by_enum(CardId::A2147GiantCape)));
+        assert_eq!(state.discard_energies[0], vec![EnergyType::Psychic]);
+        assert!(promotion_is_asked(&state));
+    }
+
+    /// Both coin results of Primal Wingbeat against a Bulbasaur holding a Giant Cape and one
+    /// Energy: (heads, tails). Heads is the result that empties the opponent's Active Spot.
+    fn primal_wingbeat_results() -> (State, State) {
+        let mut game = get_test_game_with_board(
+            vec![PlayedCard::from_id(CardId::A1210Aerodactyl)
+                .with_energy(vec![EnergyType::Colorless, EnergyType::Colorless])],
+            vec![
+                PlayedCard::from_id(CardId::A1001Bulbasaur)
+                    .with_energy(vec![EnergyType::Grass])
+                    .with_tool(get_card_by_enum(CardId::A2147GiantCape)),
+                PlayedCard::from_id(CardId::A1211Snorlax),
+            ],
+        );
+        let mut state = game.get_state_clone();
+        state.discard_piles = [vec![], vec![]];
+        state.discard_energies = [vec![], vec![]];
+        game.set_state(state);
+
+        let before = game.get_state_clone();
+        let attack = Action {
+            actor: 0,
+            action: attack_action(CardId::A1210Aerodactyl, 0),
+            is_stack: false,
+        };
+        let (probabilities, mutations) = try_forecast_action(&before, &attack)
+            .expect("Primal Wingbeat should have an exact forecast")
+            .into_branches();
+        assert_eq!(probabilities, vec![0.5, 0.5]);
+        let mut results: Vec<State> = mutations
+            .into_iter()
+            .enumerate()
+            .map(|(index, mutation)| {
+                let mut state = before.clone();
+                mutation(&mut StdRng::seed_from_u64(70 + index as u64), &mut state, &attack);
+                state
+            })
+            .collect();
+        let heads_index = results
+            .iter()
+            .position(|state| state.in_play_pokemon[1][0].is_none())
+            .expect("one result should shuffle the Active Pokémon into the deck");
+        let heads = results.remove(heads_index);
+        let tails = results.remove(0);
+        (heads, tails)
+    }
+
+    /// Must change: on heads the Tool is in the discard pile (the Energy already was).
+    #[test]
+    fn primal_wingbeat_heads_discards_the_tool() {
+        let (heads, _tails) = primal_wingbeat_results();
+        assert!(heads.discard_piles[1].contains(&get_card_by_enum(CardId::A2147GiantCape)));
+        assert_eq!(heads.discard_energies[1], vec![EnergyType::Grass]);
+        assert!(heads.decks[1].cards.contains(&get_card_by_enum(CardId::A1001Bulbasaur)));
+        assert!(!heads.decks[1].cards.contains(&get_card_by_enum(CardId::A2147GiantCape)));
+    }
+
+    /// Must not change: on tails nothing moves.
+    #[test]
+    fn primal_wingbeat_tails_moves_nothing() {
+        let (_heads, tails) = primal_wingbeat_results();
+        let active = tails.in_play_pokemon[1][0].as_ref().expect("the Active Pokémon stays");
+        assert_eq!(active.attached_tools, vec![get_card_by_enum(CardId::A2147GiantCape)]);
+        assert_eq!(active.attached_energy, vec![EnergyType::Grass]);
+        assert!(tails.discard_piles[1].is_empty());
+        assert!(tails.discard_energies[1].is_empty());
+    }
+}

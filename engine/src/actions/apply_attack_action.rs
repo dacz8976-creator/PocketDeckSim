@@ -5665,6 +5665,10 @@ fn shuffle_opponent_active_into_deck() -> AttackOutcomes {
             // Add cards to deck
             state.decks[opponent].cards.extend(cards_to_shuffle);
 
+            // The Tool goes to the discard pile, as on the engine's other shuffle-into-deck paths
+            // (Professor Turo, `shuffle_own_active_into_deck`). Before this it went to no pile.
+            state.discard_piles[opponent].extend(active_pokemon.attached_tools.iter().cloned());
+
             // Put energies back into discard pile
             state.discard_energies[opponent].extend(active_pokemon.attached_energy.iter().cloned());
 
