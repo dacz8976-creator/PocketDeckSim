@@ -1315,6 +1315,14 @@ impl State {
         );
         self.end_turn_pending = false;
         let outgoing_player = self.current_player;
+        // Energy a player did not attach is discarded when their turn ends, into the Energy
+        // discard pile like any other discarded Energy (Dustin, Nov 26, 2026: "The expired timer
+        // or attacking before attaching energy does get discarded"; rules/05 #36). Before this it
+        // stayed in the zone through the opponent's turn and was then overwritten.
+        if let Some(unused) = self.energy_zone[outgoing_player].current.take() {
+            debug!("Player {outgoing_player}'s unattached {unused:?} Energy is discarded at the end of their turn");
+            self.discard_energies[outgoing_player].push(unused);
+        }
         self.points_gained_during_own_last_turn[outgoing_player] =
             self.points_gained_this_turn[outgoing_player];
         self.points_gained_this_turn = [0, 0];

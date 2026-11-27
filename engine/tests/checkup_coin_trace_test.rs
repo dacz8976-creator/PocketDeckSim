@@ -20,7 +20,8 @@
 //! equally likely, or, where Meloetta's start-of-turn search splits the Checkup further, each
 //! step's exact probabilities. This proves each board reaches the path it is meant to exercise.
 //!
-//! The record is pinned: its FNV-1a must equal `EXPECTED_RECORD_FNV`, the record at 8484daa8, so
+//! The record is pinned: its FNV-1a must equal `EXPECTED_RECORD_FNV` (see that constant for which
+//! record it is: the one at 8484daa8 until the unattached-Energy rule fix of Nov 26, 2026), so
 //! the test fails on any change to it (in the suite's release build). With `CHECKUP_TRACE_OUT`
 //! set, the record is also written to that file, and two commits' records can be compared byte for
 //! byte. Hashes are FNV-1a over the JSON. The test names no card added after 8484daa8, so the same
@@ -53,12 +54,24 @@ const SEEDS: u64 = 16;
 /// Enough ticks to pass both Checkups on every board; a scenario that does not reach player 0's
 /// turn 5 within it fails.
 const MAX_STEPS: usize = 24;
-/// FNV-1a of the whole record at 8484daa8 (R8-08 part 1 fix, before Soothing Lullaby and Wings of
-/// the Moone), 1,990,788 bytes. The boards added in the R8-08 part 2a fix (20 steel apron, 20
-/// soothing wind, 24a-24d, 25) and in R8-08f (16b, 20 steel apron on a non-[M] holder, 21 sand
-/// slammer on the bench) were recorded on that commit's engine as well; every board's lines are
-/// byte for byte those of the record it was added in.
-const EXPECTED_RECORD_FNV: &str = "1e07ca5347ea46f4";
+/// FNV-1a of the whole record, 1,990,788 bytes. Until Nov 26, 2026 this was the record at 8484daa8
+/// (`1e07ca5347ea46f4`; R8-08 part 1 fix, before Soothing Lullaby and Wings of the Moone). The
+/// boards added in the R8-08 part 2a fix (20 steel apron, 20 soothing wind, 24a-24d, 25) and in
+/// R8-08f (16b, 20 steel apron on a non-[M] holder, 21 sand slammer on the bench) were recorded on
+/// that commit's engine as well; every board's lines were byte for byte those of the record it
+/// was added in.
+///
+/// Re-pinned with the rule fix of Nov 26, 2026 (unattached Energy is discarded at the end of the
+/// turn; rules/05 #36). The scripted players never attach, so player 1's turn-4 Energy is
+/// discarded when that turn ends: the `EndTurn` forecasts offered during turn 4, and every state
+/// from the end of turn 4 on, have it in the Energy discard pile and no longer in the Energy Zone,
+/// and their hashes change. Compared line by line with the 8484daa8 record: with the hashes
+/// masked the two are the same text (same ticks, offers, probabilities and W, km3, y3 and x3
+/// picks), all 640 `end rng` lines are unchanged, and in each of the 608 runs that change, the
+/// first changed line is an offer right after player 1's draw (9,424 of 33,593 lines carry a
+/// changed hash; 32 of the 640 runs do not change). The record shows when hashes change, not what
+/// changed inside the states; that is checked in `rules_2026_11_26_test.rs`.
+const EXPECTED_RECORD_FNV: &str = "11fabc8c046fe795";
 
 fn fnv(text: &str) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
@@ -712,6 +725,6 @@ fn pokemon_checkup_coin_trace() {
         format!("{:016x}", fnv(&out)),
         EXPECTED_RECORD_FNV,
         "the Pokémon Checkup record changed: rerun with CHECKUP_TRACE_OUT and diff it against the \
-         record at 8484daa8"
+         record of the commit that last set EXPECTED_RECORD_FNV"
     );
 }

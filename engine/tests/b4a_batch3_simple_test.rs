@@ -219,6 +219,9 @@ fn pile_driving_hammer_riders_expire_after_the_opponents_next_turn() {
         has_attack(&game.get_state_clone(), "Vine Whip"),
         "the two-Colorless rider must be gone after the affected turn"
     );
+    // Player 1 ended a turn without attaching, so that turn's Energy is already in the Energy
+    // discard pile (rules/05 #36). Count only what the retreat adds.
+    let discarded_before_retreat = game.get_state_clone().discard_energies[1].len();
     game.apply_action(&Action {
         actor: 1,
         action: SimpleAction::Retreat(1),
@@ -226,7 +229,7 @@ fn pile_driving_hammer_riders_expire_after_the_opponents_next_turn() {
     });
         finish_retreat_choice(&mut game);
     assert_eq!(
-        game.get_state_clone().discard_energies[1].len(),
+        game.get_state_clone().discard_energies[1].len() - discarded_before_retreat,
         1,
         "only Bulbasaur's printed retreat cost remains after expiry"
     );
