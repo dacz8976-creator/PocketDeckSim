@@ -552,3 +552,89 @@ mod metal_core_barrier {
         );
     }
 }
+
+/// 6. Koga ("Put your Muk or Weezing in the Active Spot into your hand.") goes by the Active
+/// Pokémon's name, on every printing. Other names do not count (Dustin, Nov 27, 2026, checked in
+/// the game with Alolan Muk, Alolan Muk ex and Team Rocket's Muk; rules/05 #42). The six plain
+/// printings after the first set were not tested in the game; they follow the card text.
+mod koga_names {
+    use deckgym::{
+        actions::SimpleAction, card_ids::CardId, database::get_card_by_enum, models::PlayedCard,
+        test_support::get_test_game_with_board,
+    };
+
+    /// Whether Koga (the printing `koga`, alone in hand) is offered to player 0 with `mine` in
+    /// play; `mine[0]` is the Active Pokémon.
+    fn koga_offered(koga: CardId, mine: Vec<CardId>) -> bool {
+        let mut game = get_test_game_with_board(
+            mine.into_iter().map(PlayedCard::from_id).collect(),
+            vec![PlayedCard::from_id(CardId::A1001Bulbasaur)],
+        );
+        let mut state = game.get_state_clone();
+        state.hands[0] = vec![get_card_by_enum(koga)];
+        game.set_state(state);
+        let (actor, actions) = game.get_state_clone().generate_possible_actions();
+        assert_eq!(actor, 0);
+        actions.iter().any(|a| {
+            matches!(&a.action, SimpleAction::Play { trainer_card } if trainer_card.name == "Koga")
+        })
+    }
+
+    /// `active` in the Active Spot, a Bulbasaur on the Bench, Koga A1 222 in hand.
+    fn offered_on(active: CardId) -> bool {
+        koga_offered(CardId::A1222Koga, vec![active, CardId::A1001Bulbasaur])
+    }
+
+    /// Must change: the six plain Muk and Weezing printings after the first set.
+    #[test]
+    fn koga_is_offered_on_the_later_muk_and_weezing_printings() {
+        for active in [
+            CardId::A1a050Weezing,
+            CardId::B1a046Muk,
+            CardId::B3102Weezing,
+            CardId::B3216Muk,
+            CardId::B4092Muk,
+            CardId::B4217Weezing,
+        ] {
+            assert!(offered_on(active), "Koga should be offered on {active:?}");
+        }
+    }
+
+    /// Must not change: the three printings of the first set, and Koga's other printing.
+    #[test]
+    fn koga_is_offered_on_the_first_printings() {
+        for active in [CardId::A1175Muk, CardId::A1177Weezing, CardId::A1243Weezing] {
+            assert!(offered_on(active), "Koga should be offered on {active:?}");
+        }
+        assert!(koga_offered(
+            CardId::A1269Koga,
+            vec![CardId::A1175Muk, CardId::A1001Bulbasaur]
+        ));
+    }
+
+    /// Must not change: other names do not count. The first three were checked in the game;
+    /// Team Rocket's Weezing ex was not, and follows the same exact-name reading.
+    #[test]
+    fn koga_is_not_offered_on_other_names() {
+        for active in [
+            CardId::B2097AlolanMuk,
+            CardId::A3111AlolanMukEx,
+            CardId::B4a041TeamRocketsMuk,
+            CardId::B4a043TeamRocketsWeezingEx,
+            CardId::A1001Bulbasaur,
+        ] {
+            assert!(!offered_on(active), "Koga should not be offered on {active:?}");
+        }
+    }
+
+    /// Must not change: the Muk or Weezing has to be in the Active Spot.
+    #[test]
+    fn koga_is_not_offered_for_a_benched_muk_or_weezing() {
+        for benched in [CardId::A1175Muk, CardId::B1a046Muk, CardId::B4217Weezing] {
+            assert!(
+                !koga_offered(CardId::A1222Koga, vec![CardId::A1001Bulbasaur, benched]),
+                "Koga should not be offered with {benched:?} only on the Bench"
+            );
+        }
+    }
+}

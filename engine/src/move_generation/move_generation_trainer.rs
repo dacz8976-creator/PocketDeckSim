@@ -615,20 +615,21 @@ fn can_play_misty(state: &State, trainer_card: &TrainerCard) -> Option<Vec<Simpl
     }
 }
 
-/// Check if Koga can be played (requires active pokemon to be Weezing or Muk)
+/// Check if Koga can be played: "Put your Muk or Weezing in the Active Spot into your hand."
+/// The Active Pokémon's name must be exactly Muk or Weezing, on any printing. Other names do not
+/// count (Dustin, Nov 27, 2026, checked in the game: "Koga ... doesn't work with alolan muk,
+/// alolan muk ex, or team rocket muk"; rules/05 #42). Before this only the three printings of the
+/// first set (A1 175, A1 177, A1 243) were accepted, and the six later ones were refused; those
+/// six follow the card text and were not tested in the game.
 fn can_play_koga(state: &State, trainer_card: &TrainerCard) -> Option<Vec<SimpleAction>> {
-    let active_pokemon = &state.maybe_get_active(state.current_player);
-    if let Some(played_card) = active_pokemon {
-        let card_id =
-            CardId::from_card_id(played_card.get_id().as_str()).expect("CardId should be known");
-        match card_id {
-            CardId::A1177Weezing | CardId::A1243Weezing | CardId::A1175Muk => {
-                return can_play_trainer(state, trainer_card);
-            }
-            _ => {}
-        }
+    let active_is_named = state
+        .maybe_get_active(state.current_player)
+        .is_some_and(|active| matches!(active.get_name().as_str(), "Muk" | "Weezing"));
+    if active_is_named {
+        can_play_trainer(state, trainer_card)
+    } else {
+        cannot_play_trainer()
     }
-    cannot_play_trainer()
 }
 
 /// Check if Sabrina can be played (requires opponent to have benched pokemon)
