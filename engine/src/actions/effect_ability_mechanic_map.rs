@@ -962,7 +962,8 @@ pub fn has_ability_mechanic(card: &Card, mechanic: &AbilityMechanic) -> bool {
 /// This is the single chokepoint for that question. Every read of an in-play Pokémon's Ability —
 /// move generation, the passive hooks, retreat costs, the abilities-as-effects derivation in
 /// `PlayedCard::get_effective_card_effects` — goes through here rather than through
-/// [`get_ability_mechanic`], so suppression can never be half-applied. `get_ability_mechanic`
+/// [`get_ability_mechanic`], so suppression can never be half-applied. The one exception is
+/// `has_any_in_play_ability`, which asks only whether an Ability is printed. `get_ability_mechanic`
 /// remains the *raw* printed lookup and is correct only for cards that are not in play yet (a card
 /// still in hand being placed or evolved into) or that can never be Basic.
 pub(crate) fn get_in_play_ability_mechanic(
@@ -977,8 +978,9 @@ pub(crate) fn get_in_play_ability_mechanic(
 
 /// The two ways an in-play Pokémon can lose its printed Ability: board-wide suppression of Basic
 /// Pokémon (Alolan Muk's Power of Alchemy) and a per-Pokémon `CardEffect::NoAbilities` applied by
-/// an attack (Budew's Prickly Powder). Kept together here so both chokepoint accessors — and
-/// therefore every Ability read in the engine — apply them identically.
+/// an attack (Budew's Prickly Powder). Kept together here so the reads of whether an Ability
+/// *works* apply them identically. `has_any_in_play_ability` asks a different question (is an
+/// Ability printed on the card) and does not come through here.
 pub(crate) fn abilities_switched_off(state: &State, pokemon: &PlayedCard) -> bool {
     if pokemon.card.is_basic() && basic_abilities_suppressed(state) {
         return true;
@@ -1005,15 +1007,21 @@ pub(crate) fn get_entering_play_ability_mechanic(
     get_ability_mechanic(card)
 }
 
-/// Whether an in-play Pokémon has *any* Ability at all right now — the question asked by the cards
+/// Whether an in-play Pokémon has *any* Ability printed on it — the question asked by the cards
 /// that care about the presence of an Ability rather than which one it is (Team, and the attacks
 /// that do more damage "if your opponent's Active Pokémon has an Ability").
 ///
 /// Keyed on the *printed* Ability rather than on whether deckgym implements it, so an
-/// unimplemented Ability still counts as an Ability; the only thing that takes it away is
-/// board-wide suppression.
-pub(crate) fn has_any_in_play_ability(state: &State, pokemon: &PlayedCard) -> bool {
-    pokemon.card.get_ability().is_some() && !abilities_switched_off(state, pokemon)
+/// unimplemented Ability still counts as an Ability. A switched-off Ability counts too: the game
+/// still counted Basic Pokémon under Alolan Muk's Power of Alchemy for Honchkrow's Evil Admonition
+/// (Dustin, Nov 24, 2026: "Checked in game. Honchkrow's attack still calculates off of turned off
+/// abilities."; rules/04 section 5). That is the only case tested in the game. Two extensions
+/// follow the same reading here and are NOT tested in the game: the other cards that ask the same
+/// question (Silver Cannon, Cosmic Tackle, Team Star Grunt, Unown's GUARD and POWER), and an
+/// Ability lost to Budew's Prickly Powder (`CardEffect::NoAbilities`), which counts as well.
+/// `_state` is kept so that the callers do not change.
+pub(crate) fn has_any_in_play_ability(_state: &State, pokemon: &PlayedCard) -> bool {
+    pokemon.card.get_ability().is_some()
 }
 
 /// [`get_in_play_ability_mechanic`] + equality, the suppression-aware counterpart of

@@ -89,9 +89,10 @@ pub enum CardEffect {
     // ---------------------------------------------------------------------------------------------
     // "Until this Pokémon leaves the Active Spot" / next-turn lock effects.
     // ---------------------------------------------------------------------------------------------
-    /// This Pokémon has no Abilities (Budew's Prickly Powder). Read at the single in-play Ability
-    /// chokepoint (`get_in_play_ability_mechanic` / `has_any_in_play_ability`), exactly like Alolan
-    /// Muk's Power of Alchemy, so no Ability read can leak past it.
+    /// This Pokémon has no Abilities (Budew's Prickly Powder). Read at the in-play Ability
+    /// chokepoint (`get_in_play_ability_mechanic`, through `abilities_switched_off`), exactly like
+    /// Alolan Muk's Power of Alchemy. The cards that only ask whether a Pokémon has an Ability
+    /// (`has_any_in_play_ability`) still count it.
     NoAbilities,
     /// This Pokémon's Retreat Cost is `amount` [C] more (Oranguru's Primate's Trap). Counterpart of
     /// `TurnEffect::ReducedRetreatCost`, but scoped to one Pokémon rather than to a player's turn.
