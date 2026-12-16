@@ -782,6 +782,9 @@ pub enum AbilityMechanic {
     IncreaseDamageForBasicInPlay {
         amount: u32,
     },
+    /// Claydol's Seal in Clay (C2 056): "As long as this Pokémon is in play, each player can't attach
+    /// any Pokémon Tools from their hand." Passive, through `tools::tools_from_hand_sealed`.
+    NoToolsFromHand,
 }
 
 /// What sets off a [`AbilityMechanic::RandomEvolutionFromDeck`] ability.

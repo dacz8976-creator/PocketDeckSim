@@ -16,7 +16,7 @@ use crate::{
     },
     models::{Card, EnergyType, TrainerCard, TrainerType},
     stadiums::is_stadium_effect_implemented,
-    tools::{enumerate_tool_choices, is_tool_effect_implemented},
+    tools::{enumerate_tool_choices, is_tool_effect_implemented, tools_from_hand_sealed},
     trainer_identity::canonical_trainer_id,
     State,
 };
@@ -362,8 +362,12 @@ fn can_play_fossil(state: &State, trainer_card: &TrainerCard) -> Option<Vec<Simp
     }
 }
 
-/// Check if a Pokemon tool can be played (requires at least 1 pokemon in play without a tool)
+/// Check if a Pokemon tool can be played (requires at least 1 pokemon in play without a tool, and no
+/// Seal in Clay on either side)
 fn can_play_tool(state: &State, trainer_card: &TrainerCard) -> Option<Vec<SimpleAction>> {
+    if tools_from_hand_sealed(state) {
+        return cannot_play_trainer();
+    }
     let valid_targets = enumerate_tool_choices(trainer_card, state, state.current_player).len();
     if valid_targets > 0 {
         Some(vec![SimpleAction::Play {

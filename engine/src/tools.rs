@@ -124,6 +124,21 @@ pub(crate) fn tool_capacity(state: &State, pokemon: &PlayedCard) -> usize {
     }
 }
 
+/// Whether either player's Claydol (C2 056, Seal in Clay) stops both players attaching Tools from their
+/// hand. Playing the Tool card is the only way a Tool gets from a hand onto a Pokémon, so
+/// `can_play_tool` is the one place that asks.
+pub(crate) fn tools_from_hand_sealed(state: &State) -> bool {
+    (0..2).any(|player| {
+        state.enumerate_in_play_pokemon(player).any(|(_, pokemon)| {
+            crate::actions::has_in_play_ability_mechanic(
+                state,
+                pokemon,
+                &crate::actions::abilities::AbilityMechanic::NoToolsFromHand,
+            )
+        })
+    })
+}
+
 pub(crate) fn enumerate_tool_choices<'a>(
     trainer_card: &TrainerCard,
     state: &'a State,

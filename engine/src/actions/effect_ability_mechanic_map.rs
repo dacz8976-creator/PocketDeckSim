@@ -944,6 +944,11 @@ pub static EFFECT_ABILITY_MECHANIC_MAP: LazyLock<HashMap<&'static str, AbilityMe
             "As long as this Pokémon is in play, attacks used by your Basic Pokémon do +30 damage to your opponent's Active Pokémon.",
             AbilityMechanic::IncreaseDamageForBasicInPlay { amount: 30 },
         );
+        // Claydol (C2 056) - Seal in Clay
+        map.insert(
+            "As long as this Pokémon is in play, each player can't attach any Pokémon Tools from their hand.",
+            AbilityMechanic::NoToolsFromHand,
+        );
 
         map
     });

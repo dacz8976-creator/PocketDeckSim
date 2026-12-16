@@ -304,6 +304,7 @@ fn can_use_ability_by_mechanic(
                     .any(|(_, pokemon)| pokemon.is_damaged())
         }
         AbilityMechanic::IncreaseDamageForBasicInPlay { .. } => false, // Passive ability
+        AbilityMechanic::NoToolsFromHand => false, // Passive ability (tools_from_hand_sealed)
     }
 }
 

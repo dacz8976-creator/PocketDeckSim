@@ -476,6 +476,7 @@ fn forecast_ability_by_mechanic(
         AbilityMechanic::IncreaseDamageForBasicInPlay { .. } => {
             panic!("IncreaseDamageForBasicInPlay is a passive ability")
         }
+        AbilityMechanic::NoToolsFromHand => panic!("NoToolsFromHand is a passive ability"),
     }
 }
 

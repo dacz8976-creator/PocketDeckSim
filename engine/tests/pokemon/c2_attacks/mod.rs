@@ -16,6 +16,7 @@ use deckgym::{
 use rand::{rngs::StdRng, SeedableRng};
 use EnergyType::{Colorless, Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water};
 
+mod claydol;
 mod kingdra_and_raichu;
 mod lechonk;
 mod pidgeot;
