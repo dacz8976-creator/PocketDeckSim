@@ -1367,6 +1367,7 @@ fn damage_reduction_scope_covers(scope: &DamageReductionScope, pokemon: &PlayedC
         DamageReductionScope::AllPokemon => true,
         DamageReductionScope::NamedPokemon(names) => names.contains(&pokemon.get_name()),
         DamageReductionScope::UltraBeasts => is_ultra_beast(&pokemon.get_name()),
+        DamageReductionScope::BasicPokemon => get_stage(pokemon) == BASIC_STAGE,
     }
 }
 
@@ -3651,6 +3652,11 @@ mod persistent_defender_damage_tests {
         assert_eq!(both_on(&state, 30, None, 1), ((0.0, 0.0), 0.0));
         let state = duel(vec![mon(CardId::A1001Bulbasaur), mon(CardId::B1a018Wartortle)], heatmor());
         assert_eq!(both_on(&state, 30, None, 1), ((0.0, 0.0), 0.0));
+        // So does Sunken Temple, for every Benched Pokemon; the Active still takes its damage.
+        let mut state = duel(vec![mon(CardId::A1001Bulbasaur), mon(CardId::B4011VespiquenEx)], heatmor());
+        state.active_stadium = Some(get_card_by_enum(CardId::C2088SunkenTemple));
+        assert_eq!(both_on(&state, 30, None, 1), ((0.0, 0.0), 0.0));
+        assert_eq!(both_on(&state, 10, None, 0), ((30.0, 30.0), 30.0));
         // Intimidating Fang works from the Active Spot: a benched Luxray's does nothing, an Active Luxray's cuts the
         // damage to a benched Pokemon.
         let state = duel(vec![mon(CardId::A1001Bulbasaur), mon(CardId::A3a015Luxray)], heatmor());

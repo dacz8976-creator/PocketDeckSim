@@ -163,6 +163,9 @@ pub enum DamageReductionScope {
     NamedPokemon(Vec<String>),
     /// "all of your Ultra Beasts" (Beast Wall).
     UltraBeasts,
+    /// "all of your Basic Pokémon" (Young Expeditioner), a Fossil in play included. Kept last, so every
+    /// earlier variant keeps its position (and its serialized index and hash).
+    BasicPokemon,
 }
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]

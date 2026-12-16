@@ -322,6 +322,11 @@ pub fn trainer_move_generation_implementation(
         }
         CardId::PC009GenomeConverterY => can_play_genome_converter_y(state, trainer_card),
         CardId::C2083SilverFeather => can_play_silver_feather(state, trainer_card),
+        // rules/04 [DUSTIN]: a deck search is blocked only by an empty deck (upstream allows it).
+        CardId::C2085Canari => can_search_nonempty_deck(state, trainer_card),
+        CardId::C2086Grimsley | CardId::C2087YoungExpeditioner | CardId::PC023Alder => {
+            can_play_trainer(state, trainer_card)
+        }
         _ => None,
     }
 }
