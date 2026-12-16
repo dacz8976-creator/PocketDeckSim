@@ -770,6 +770,12 @@ pub enum AbilityMechanic {
     RandomEvolutionFromDeck {
         trigger: RandomEvolutionTrigger,
     },
+    /// Venomoth's Stinging Scales (C2 005, C2 118, P-C 014): "Once during your turn, you may use this
+    /// Ability. Do 10 damage to each of your opponent's Pokémon that has damage on it." Not offered
+    /// while no opposing Pokémon has damage on it.
+    DamageEachDamagedOpponentPokemon {
+        amount: u32,
+    },
 }
 
 /// What sets off a [`AbilityMechanic::RandomEvolutionFromDeck`] ability.

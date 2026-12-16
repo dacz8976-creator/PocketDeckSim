@@ -21,6 +21,7 @@ mod lechonk;
 mod pidgeot;
 mod reused_mechanics;
 mod sinistea_and_polteageist;
+mod venomoth;
 
 fn ready(id: CardId, energy: &[EnergyType]) -> PlayedCard {
     PlayedCard::from_id(id).with_energy(energy.to_vec())

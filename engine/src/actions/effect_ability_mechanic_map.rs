@@ -934,6 +934,11 @@ pub static EFFECT_ABILITY_MECHANIC_MAP: LazyLock<HashMap<&'static str, AbilityMe
                 require_active: false,
             },
         );
+        // Venomoth (C2 005 / C2 118 / P-C 014) - Stinging Scales
+        map.insert(
+            "Once during your turn, you may use this Ability. Do 10 damage to each of your opponent's Pokémon that has damage on it.",
+            AbilityMechanic::DamageEachDamagedOpponentPokemon { amount: 10 },
+        );
 
         map
     });
