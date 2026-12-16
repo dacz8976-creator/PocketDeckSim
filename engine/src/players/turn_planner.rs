@@ -37,7 +37,7 @@ use super::{get_player, value_functions, Player, PlayerCode, ValueFunction};
 use crate::actions::{apply_action, try_forecast_action, Action, SimpleAction};
 use crate::models::{Card, PlayedCard};
 use crate::observation::{without_unpriced_records, PlayerObservation, RevealedKnowledge};
-use crate::state::GameOutcome;
+use crate::state::{GameOutcome, PrivateRevealKind};
 use crate::{Deck, State};
 
 #[path = "turn_planner_pool.rs"]
@@ -498,7 +498,8 @@ struct WorldSearch<'a> {
     capped: usize,
     cycles: usize,
     reps: HashMap<u64, ClassRep>,
-    /// Whether any line changed the own deck or the opponent's hand or deck. If none did, every world has this tree.
+    /// Whether any line changed the own deck or the opponent's hand or deck, or looked at the opponent's whole hand.
+    /// If none did, every world has this tree.
     touched: bool,
     root: &'a State,
     policy: &'a mut dyn Player,
@@ -538,6 +539,15 @@ impl WorldSearch<'_> {
         self.touched = state.decks[self.me].cards != self.root.decks[self.me].cards
             || state.decks[opponent].cards != self.root.decks[opponent].cards
             || state.hands[opponent] != self.root.hands[opponent];
+    }
+
+    /// An effect that shows the whole opposing hand can read it without changing it (Poltergeist's damage), so its
+    /// result belongs to this world's guess only. Checked before the memo, which could answer with an equal board.
+    fn note_look(&mut self, state: &State) {
+        self.touched |= state
+            .private_reveal_events
+            .iter()
+            .any(|event| event.viewer == self.me && event.kind == PrivateRevealKind::WholeHand);
     }
 
     fn expand(&mut self, mut state: Box<State>, depth: usize) -> u32 {
@@ -604,6 +614,7 @@ impl WorldSearch<'_> {
                     let mut child = Box::new(state.clone());
                     let mutation = mutations[i].take().expect("each branch once");
                     mutation(&mut rng, &mut *child, action);
+                    self.note_look(&child);
                     let id = self.expand(child, depth + 1);
                     out.push((probabilities[i] / total, id));
                 }
@@ -613,6 +624,7 @@ impl WorldSearch<'_> {
             Err(_) => {
                 let mut child = Box::new(state.clone());
                 apply_action(&mut rng, &mut *child, action);
+                self.note_look(&child);
                 vec![(1.0, self.expand(child, depth + 1))]
             }
         }
@@ -1717,6 +1729,7 @@ impl Drop for TurnPlanner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{card_ids::CardId, models::EnergyType};
 
     #[test]
     fn the_code_parses_and_prints() {
@@ -1731,6 +1744,53 @@ mod tests {
         let focused = TurnPlanParams::parse("_evn_r1_h1_d0.1_f1", None).unwrap();
         assert!(focused.develop_focused);
         assert!(focused.code().ends_with("_evn_d0.1_f1"));
+    }
+
+    /// One world's tree for player 0's Active using its first attack or ending the turn, with `hand` as the guessed
+    /// opposing hand: whether it counts as depending on the guess, and the static value of each choice.
+    fn attack_tree(attacker: CardId, energy: EnergyType, hand: Vec<CardId>) -> (bool, Vec<f64>) {
+        use crate::database::get_card_by_enum;
+        let game = crate::test_support::get_test_game_with_board(
+            vec![PlayedCard::from_id(attacker).with_energy(vec![energy; 3])],
+            vec![PlayedCard::from_id(CardId::A1001Bulbasaur), PlayedCard::from_id(CardId::A1001Bulbasaur)],
+        );
+        let mut world = game.get_state_clone();
+        world.hands[1] = hand.into_iter().map(get_card_by_enum).collect();
+        let (actor, actions) = world.generate_possible_actions();
+        assert_eq!(actor, 0);
+        let roots: Vec<Action> =
+            actions.into_iter().filter(|a| matches!(a.action, SimpleAction::Attack(..) | SimpleAction::EndTurn)).collect();
+        assert_eq!(roots.len(), 2, "{roots:?}");
+        let observation = PlayerObservation::from_state(&world, 0, &RevealedKnowledge::default());
+        let eval = |state: &State, me: usize| {
+            -(state.in_play_pokemon[1 - me][0].as_ref().map_or(0.0, |mon| mon.get_remaining_hp() as f64)) / 100.0
+        };
+        let spec = SearchSpec {
+            me: 0,
+            eval: &eval,
+            boundary_turn: world.turn_count,
+            node_cap: 500,
+            max_branches: 4,
+            certificate: PublicReplyProvenance::from_observation(&observation),
+            coarse: true,
+            keep_classes: None,
+        };
+        let mut policy = crate::players::EndTurnPlayer { deck: Deck { cards: Vec::new(), energy_types: vec![energy] } };
+        let tree = build_tree(&world, &roots, &spec, 7, &mut policy);
+        (tree.touched, tree.q_static)
+    }
+
+    /// Poltergeist reads the guessed hand without changing it, so one world's tree can't stand for the others, even when
+    /// the guess holds no Trainer and the attack looks like ending the turn. An attack that reads nothing hidden still shares.
+    #[test]
+    fn a_look_at_the_whole_hand_keeps_a_tree_per_world() {
+        let (touched, none) = attack_tree(CardId::C2049Polteageist, EnergyType::Psychic, vec![CardId::A1001Bulbasaur]);
+        assert!(touched);
+        let (touched, one) = attack_tree(CardId::C2049Polteageist, EnergyType::Psychic, vec![CardId::A1225Sabrina]);
+        assert!(touched);
+        assert_ne!(none, one, "the guessed hand sets the damage");
+        let (touched, _) = attack_tree(CardId::A1001Bulbasaur, EnergyType::Grass, vec![CardId::A1225Sabrina]);
+        assert!(!touched);
     }
 
     #[test]

@@ -316,7 +316,7 @@ fn put_board<S: Sink>(state: &State, owner: usize, side: usize, points_owner: u8
                 CardEffect::CannotAttack => no_attack = true,
                 CardEffect::CoinFlipToBlockAttack => coin_block = true,
                 CardEffect::NoRetreat => no_retreat = true,
-                CardEffect::PreventAllDamageAndEffects => prevent_all = true,
+                CardEffect::PreventAllDamageAndEffects | CardEffect::PreventAllDamageFromAttacks => prevent_all = true,
                 _ => {}
             }
         }
@@ -793,4 +793,32 @@ fn extract_inner<S: Sink>(state: &State, myself: usize, sink: &mut S, with_km: b
     sink.put("k_score", (parts.score / 1000.0).asinh() as f32);
     sink.put("k_score_small", (parts.score / 1000.0).clamp(-3.0, 3.0) as f32);
     parts.score
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{card_ids::CardId, models::PlayedCard, test_support::get_test_game_with_board};
+
+    /// Both next-turn protections switch the same input on, for either side; without one it stays off.
+    #[test]
+    fn both_damage_preventions_are_read() {
+        for effect in [None, Some(CardEffect::PreventAllDamageAndEffects), Some(CardEffect::PreventAllDamageFromAttacks)] {
+            for owner in 0..2 {
+                let game = get_test_game_with_board(
+                    vec![PlayedCard::from_id(CardId::A4131Chansey)],
+                    vec![PlayedCard::from_id(CardId::A4131Chansey)],
+                );
+                let mut state = game.get_state_clone();
+                if let Some(effect) = effect.clone() {
+                    state.in_play_pokemon[owner][0].as_mut().expect("an Active").add_effect(effect, 1);
+                }
+                let names = vn_feature_names(&state, 0);
+                let mut values = [0.0f32; VN_NUM_FEATURES];
+                vn_features(&state, 0, &mut values);
+                let on = names.iter().zip(values).filter(|(name, v)| name.ends_with("a_prevent_all") && *v == 1.0).count();
+                assert_eq!(on, effect.is_some() as usize, "{effect:?} on side {owner}");
+            }
+        }
+    }
 }
