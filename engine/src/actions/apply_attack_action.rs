@@ -793,6 +793,9 @@ fn forecast_effect_attack_by_mechanic(
                 *damage_per_trainer,
             )
         }
+        Mechanic::CoinFlipRandomCardFromDiscardToHand => {
+            coin_flip_random_card_from_discard_to_hand(acting_player, state, attack.fixed_damage)
+        }
         Mechanic::ChooseStatusToInflict { options } => {
             damage_and_choose_status_attack(attack.fixed_damage, options.clone())
         }
@@ -3719,6 +3722,45 @@ fn look_at_opponent_hand_damage_per_trainer(
         },
         vec![(trainers * damage_per_trainer, true, 0)],
     ))
+}
+
+/// Lechonk - Follow the Scent. On heads, one branch for each different card in the discard pile,
+/// weighted by its copies, so every physical card is equally likely and the forecast has at most one
+/// branch for each card there plus tails.
+fn coin_flip_random_card_from_discard_to_hand(
+    acting_player: usize,
+    state: &State,
+    damage: u32,
+) -> AttackOutcomes {
+    let discard_pile = &state.discard_piles[acting_player];
+    let mut copies: Vec<(&Card, usize)> = vec![];
+    for card in discard_pile {
+        match copies.iter_mut().find(|(seen, _)| *seen == card) {
+            Some((_, count)) => *count += 1,
+            None => copies.push((card, 1)),
+        }
+    }
+    let hand_is_full = state.hands[acting_player].len() >= 10;
+    AttackOutcomes::binomial_by_heads_weighted(1, |heads| {
+        if heads == 0 || hand_is_full || copies.is_empty() {
+            return vec![(1.0, active_damage_outcome(damage))];
+        }
+        copies
+            .iter()
+            .map(|&(card, count)| {
+                let card = card.clone();
+                let outcome = active_damage_effect_outcome(damage, move |_, state, action| {
+                    let pile = &mut state.discard_piles[action.actor];
+                    if let Some(idx) = pile.iter().position(|c| *c == card) {
+                        let returned = pile.remove(idx);
+                        state.hands[action.actor].push(returned);
+                    }
+                });
+                (count as f64 / discard_pile.len() as f64, outcome)
+            })
+            .collect()
+    })
+    .expect("the cards of a discard pile should form a valid distribution")
 }
 
 fn heal_one_your_pokemon_attack(amount: u32) -> AttackOutcomes {

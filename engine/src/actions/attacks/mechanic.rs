@@ -1239,4 +1239,8 @@ pub enum Mechanic {
     LookAtOpponentHandDamagePerTrainer {
         damage_per_trainer: u32,
     },
+    /// Lechonk's Follow the Scent (P-C 022): "Flip a coin. If heads, put a random card from your discard
+    /// pile into your hand." Any kind of card. With 10 cards in hand it stays in the discard pile, as a
+    /// draw past 10 does (open rule, `card_validation.rs`).
+    CoinFlipRandomCardFromDiscardToHand,
 }

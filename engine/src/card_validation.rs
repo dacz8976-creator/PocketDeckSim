@@ -120,6 +120,9 @@ pub fn implementation_limitations(card_id: CardId) -> &'static [&'static str] {
         CardId::C2047Hoopa => &[
             "Open Pokémon TCG Pocket rule (to be filmed): whether Devilish Hands's hits on the Active Pokémon get Weakness. The engine keeps its reading for this wording (Dragonite's Draco Meteor; rules/02 §3, one source): the hits on one Pokémon are added up, then Weakness (+20) counts once on the Active Pokémon's total and never on the Bench.",
         ],
+        CardId::PC022Lechonk => &[
+            "Open Pokémon TCG Pocket rule (to be filmed): Follow the Scent's heads with 10 cards already in hand. The engine leaves the card in the discard pile, by analogy with a draw past 10 cards and the in-game message \"Hand full; unable to return card\" (rules/01, rules/05 #9); upstream puts an 11th card into the hand.",
+        ],
         _ => &[],
     }
 }

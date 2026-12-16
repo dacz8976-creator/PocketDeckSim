@@ -16,6 +16,7 @@ use rand::{rngs::StdRng, SeedableRng};
 use EnergyType::{Colorless, Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water};
 
 mod kingdra_and_raichu;
+mod lechonk;
 mod reused_mechanics;
 mod sinistea_and_polteageist;
 

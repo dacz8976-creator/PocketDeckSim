@@ -4019,5 +4019,11 @@ pub static EFFECT_MECHANIC_MAP: LazyLock<HashMap<&'static str, Mechanic>> = Lazy
         Mechanic::LookAtOpponentHandDamagePerTrainer { damage_per_trainer: 40 },
     );
 
+    // Lechonk (P-C 022) - Follow the Scent (RulesUnverified: a full hand, `card_validation.rs`)
+    map.insert(
+        "Flip a coin. If heads, put a random card from your discard pile into your hand.",
+        Mechanic::CoinFlipRandomCardFromDiscardToHand,
+    );
+
     map
 });
