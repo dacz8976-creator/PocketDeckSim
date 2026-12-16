@@ -310,6 +310,7 @@ pub(crate) fn forecast_trainer_action_unchecked(
         }
         CardId::C1130RisingStar => Outcomes::single_fn(skyla_effect),
         CardId::PC009GenomeConverterY => Outcomes::single_fn(genome_converter_y_effect),
+        CardId::C2083SilverFeather => Outcomes::single_fn(silver_feather_effect),
         _ => panic!("Unsupported Trainer Card"),
     }
 }
@@ -2222,6 +2223,17 @@ fn eevee_bag_effect(_: &mut StdRng, state: &mut State, action: &Action) {
 
 fn flame_patch_effect(_: &mut StdRng, state: &mut State, action: &Action) {
     state.attach_energy_from_discard(action.actor, 0, &[EnergyType::Fire]);
+}
+
+/// Silver Feather (C2 083): "Attach 2 [W] Energy from your discard pile to your Active Lugia ex." With
+/// only one there, that one, as Volkner.
+fn silver_feather_effect(_: &mut StdRng, state: &mut State, action: &Action) {
+    let in_discard = state.discard_energies[action.actor]
+        .iter()
+        .filter(|energy| **energy == EnergyType::Water)
+        .count();
+    let energies = vec![EnergyType::Water; min(2, in_discard)];
+    state.attach_energy_from_discard(action.actor, 0, &energies);
 }
 
 fn copycat_effect(rng: &mut StdRng, state: &mut State, action: &Action) {

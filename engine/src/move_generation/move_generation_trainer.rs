@@ -321,6 +321,7 @@ pub fn trainer_move_generation_implementation(
             can_play_rising_star(state, trainer_card)
         }
         CardId::PC009GenomeConverterY => can_play_genome_converter_y(state, trainer_card),
+        CardId::C2083SilverFeather => can_play_silver_feather(state, trainer_card),
         _ => None,
     }
 }
@@ -885,6 +886,20 @@ fn can_play_flame_patch(state: &State, trainer_card: &TrainerCard) -> Option<Vec
     let has_fire_energy_in_discard = state.discard_energies[player].contains(&EnergyType::Fire);
 
     if active_is_fire && has_fire_energy_in_discard {
+        can_play_trainer(state, trainer_card)
+    } else {
+        cannot_play_trainer()
+    }
+}
+
+/// Check if Silver Feather can be played (requires an Active Lugia ex and a [W] Energy in the discard
+/// pile)
+fn can_play_silver_feather(state: &State, trainer_card: &TrainerCard) -> Option<Vec<SimpleAction>> {
+    let player = state.current_player;
+    let active_is_lugia_ex = state
+        .maybe_get_active(player)
+        .is_some_and(|active| active.get_name() == "Lugia ex");
+    if active_is_lugia_ex && state.discard_energies[player].contains(&EnergyType::Water) {
         can_play_trainer(state, trainer_card)
     } else {
         cannot_play_trainer()
