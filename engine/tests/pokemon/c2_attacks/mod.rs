@@ -16,7 +16,9 @@ use deckgym::{
 use rand::{rngs::StdRng, SeedableRng};
 use EnergyType::{Colorless, Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water};
 
+mod card_text_review;
 mod claydol;
+mod games_and_forecasts;
 mod jirachi;
 mod kingdra_and_raichu;
 mod lechonk;
@@ -26,6 +28,7 @@ mod reused_mechanics;
 mod sinistea_and_polteageist;
 mod togekiss;
 mod venomoth;
+mod with_older_cards;
 
 fn ready(id: CardId, energy: &[EnergyType]) -> PlayedCard {
     PlayedCard::from_id(id).with_energy(energy.to_vec())
