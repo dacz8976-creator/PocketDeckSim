@@ -128,11 +128,17 @@ pub enum CardEffect {
     /// The counterpart of `IncreasedDamageForAttack`: an effect on the Attacking Pokémon, so it is
     /// cut with `ReducedAttackDamage` in `hooks::modify_damage`, before Weakness, and like every
     /// stored effect it is cleared when the Pokémon leaves the Active Spot or evolves.
-    /// Kept last, so every earlier variant keeps its position (and its serialized index and hash).
+    /// Added after every earlier variant, so each keeps its position (and its serialized index and hash).
     ReducedDamageForAttack {
         attack_name: String,
         amount: u32,
     },
+    /// This Pokémon is Knocked Out at the end of its owner's turn (Jirachi's Doom Desire: "At the end of
+    /// your opponent's next turn, Knock Out the Defending Pokémon."). On the Pokémon, like
+    /// `DelayedDamage` and unlike `TurnEffect::DelayedSpotDamage`, so leaving the Active Spot or evolving
+    /// ends it. Resolved in `hooks::core::apply_delayed_knock_out`.
+    /// Kept last, so every earlier variant keeps its position (and its serialized index and hash).
+    DelayedKnockOut,
 }
 
 /// `CardEffect` duration for effects that read "until this Pokémon leaves the Active Spot": they

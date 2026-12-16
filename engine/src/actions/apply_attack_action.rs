@@ -1801,6 +1801,9 @@ fn forecast_effect_attack_by_mechanic(
         Mechanic::OpponentCantGetPointsNextTurn => {
             opponent_cant_get_points_next_turn(attack.fixed_damage)
         }
+        Mechanic::SelfDiscardAllEnergyAndDelayedKnockOut => {
+            self_discard_all_energy_and_delayed_knock_out(attack.fixed_damage)
+        }
         Mechanic::MoveEnergyFreelyAmongYourPokemon => {
             move_energy_freely_among_your_pokemon(attack.fixed_damage)
         }
@@ -9186,6 +9189,22 @@ fn self_discard_all_energy_and_delayed_spot_knock_out() -> AttackOutcomes {
             return;
         }
         state.move_generation_stack.push((action.actor, choices));
+    })
+}
+
+/// Jirachi's Doom Desire: the discard, then the mark on the Defending Pokémon, which Crystal Body, Clear
+/// Veil and the like prevent as any effect of an attack.
+fn self_discard_all_energy_and_delayed_knock_out(damage: u32) -> AttackOutcomes {
+    active_damage_effect_doutcome(damage, |_, state, action| {
+        let all_energy = state.get_active(action.actor).attached_energy.clone();
+        state.discard_from_active(action.actor, &all_energy);
+
+        let opponent = (action.actor + 1) % 2;
+        if !state.prevents_attack_effects(opponent, 0) {
+            state
+                .get_active_mut(opponent)
+                .add_effect(CardEffect::DelayedKnockOut, 1);
+        }
     })
 }
 

@@ -4030,6 +4030,11 @@ pub static EFFECT_MECHANIC_MAP: LazyLock<HashMap<&'static str, Mechanic>> = Lazy
         "During your opponent's next turn, they can't get any points.",
         Mechanic::OpponentCantGetPointsNextTurn,
     );
+    // Jirachi (C2 072 / 132) - Doom Desire
+    map.insert(
+        "Discard all Energy from this Pokémon. At the end of your opponent's next turn, Knock Out the Defending Pokémon.",
+        Mechanic::SelfDiscardAllEnergyAndDelayedKnockOut,
+    );
 
     map
 });

@@ -1246,4 +1246,8 @@ pub enum Mechanic {
     /// Machamp's Goal-Saving Chop (C2 052, C2 095): the printed damage, then "During your opponent's
     /// next turn, they can't get any points." (`TurnEffect::NoPoints`).
     OpponentCantGetPointsNextTurn,
+    /// Jirachi's Doom Desire (C2 072, C2 132): "Discard all Energy from this Pokémon. At the end of your
+    /// opponent's next turn, Knock Out the Defending Pokémon." Marks the Pokémon
+    /// (`CardEffect::DelayedKnockOut`), not its spot as `SelfDiscardAllEnergyAndDelayedSpotKnockOut` does.
+    SelfDiscardAllEnergyAndDelayedKnockOut,
 }

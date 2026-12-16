@@ -596,6 +596,31 @@ pub(crate) fn on_end_turn(player_ending_turn: usize, state: &mut State) {
     let other_player = (player_ending_turn + 1) % 2;
     apply_end_of_turn_berries_for_owner(other_player, state);
     apply_bad_dreams_damage_for_owner(other_player, state);
+    apply_delayed_knock_out(player_ending_turn, state);
+}
+
+/// Jirachi's Doom Desire: Knock Out the marked Active Pokémon of the player whose turn is ending. It is
+/// the other player's effect, so it comes after the ending player's own (rules/03 section 5), and not
+/// at all if those ended the game. It is no damage, so nothing cuts or prevents it, and the Pokémon
+/// that used it need not be in play any more.
+fn apply_delayed_knock_out(player_ending_turn: usize, state: &mut State) {
+    if state.is_game_over() {
+        return;
+    }
+    let Some(active) = state.in_play_pokemon[player_ending_turn][0].as_mut() else {
+        return;
+    };
+    let marked = active
+        .get_effects()
+        .iter()
+        .any(|(effect, _)| matches!(effect, CardEffect::DelayedKnockOut));
+    if !marked || active.is_knocked_out() {
+        return;
+    }
+    debug!("Doom Desire: Knocking Out {}", active.get_name());
+    active.set_remaining_hp(0);
+    let source = (player_ending_turn + 1) % 2;
+    crate::actions::handle_knockouts(state, (source, 0), false);
 }
 
 /// Deceptive Needle: At the end of your turn, if the [D] Pokémon this card is attached to is in

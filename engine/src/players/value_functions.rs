@@ -3163,6 +3163,7 @@ fn deals_damage_without_printing_it(attack: &Attack) -> bool {
                     | Mechanic::HalveOpponentActiveRemainingHp
                     | Mechanic::InflictPoisonWithCustomCheckupDamage { .. }
                     | Mechanic::RandomDamageToOpponentPokemonPerSelfEnergy { .. }
+                    | Mechanic::SelfDiscardAllEnergyAndDelayedKnockOut
                     | Mechanic::SelfDiscardAllEnergyAndDelayedSpotKnockOut
                     | Mechanic::SelfDiscardEnergyThenDamageAnyOpponentPokemon { .. }
                     | Mechanic::SelfDiscardTypedEnergyAndDamageAllOpponent { .. }
