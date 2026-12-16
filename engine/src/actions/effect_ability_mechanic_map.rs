@@ -926,6 +926,14 @@ pub static EFFECT_ABILITY_MECHANIC_MAP: LazyLock<HashMap<&'static str, AbilityMe
                 require_active: true,
             },
         );
+        // Pidgeot (C2 078) - Mach Draw
+        map.insert(
+            "Once during your turn, you may use this Ability. Draw a card.",
+            AbilityMechanic::DrawCardsOncePerTurn {
+                amount: 1,
+                require_active: false,
+            },
+        );
 
         map
     });

@@ -748,8 +748,8 @@ pub enum AbilityMechanic {
         count: usize,
         trainer_type: TrainerType,
     },
-    /// Team Rocket's Slowking ex - Evil Inspiration: an activated once-per-turn draw that may
-    /// require the holder to occupy the Active Spot.
+    /// Team Rocket's Slowking ex - Evil Inspiration, Pidgeot - Mach Draw: an activated
+    /// once-per-turn draw that may require the holder to occupy the Active Spot.
     DrawCardsOncePerTurn {
         amount: u8,
         require_active: bool,

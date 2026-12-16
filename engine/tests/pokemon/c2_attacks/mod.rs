@@ -1,5 +1,5 @@
-//! Attacks of Legend of the Silver Ocean (C2) and the new P-C cards, written from the card texts,
-//! every printing. Effects that are random, draw cards or read a hidden hand are also checked
+//! Attacks and Abilities of Legend of the Silver Ocean (C2) and the new P-C cards, written from the
+//! card texts, every printing. Effects that are random, draw cards or read a hidden hand are also checked
 //! through the exact forecast and the bots' observation. Shared helpers are here.
 use deckgym::{
     actions::{try_forecast_action, Action, SimpleAction},
@@ -9,7 +9,8 @@ use deckgym::{
     },
     database::get_card_by_enum,
     models::{Card, EnergyType, PlayedCard},
-    test_support::{attack_action, get_initialized_game_with_board},
+    observation::{PlayerObservation, RevealedKnowledge},
+    test_support::{attack_action, get_initialized_game_with_board, trainer_from_id},
     Game, State,
 };
 use rand::{rngs::StdRng, SeedableRng};
@@ -17,6 +18,7 @@ use EnergyType::{Colorless, Darkness, Fighting, Fire, Grass, Lightning, Metal, P
 
 mod kingdra_and_raichu;
 mod lechonk;
+mod pidgeot;
 mod reused_mechanics;
 mod sinistea_and_polteageist;
 
@@ -77,6 +79,10 @@ fn use_attack(id: CardId) -> Action {
     action_of(0, attack_action(id, 0))
 }
 
+fn use_ability(actor: usize, in_play_idx: usize) -> Action {
+    action_of(actor, SimpleAction::UseAbility { in_play_idx })
+}
+
 fn is_offered(state: &State, action: &Action) -> bool {
     state.generate_possible_actions().1.contains(action)
 }
@@ -98,6 +104,24 @@ fn attack(game: &mut Game<'static>, id: CardId) {
 fn end_turn(game: &mut Game<'static>, actor: usize) {
     act(game, action_of(actor, SimpleAction::EndTurn));
     game.play_until_stable();
+}
+
+/// Player 1's Active Budew takes the Abilities of player 0's Active Pokémon with Prickly Powder, and it
+/// is player 0's turn again.
+fn prickly_powder(game: &mut Game<'static>) {
+    end_turn(game, 0);
+    act(game, action_of(1, attack_action(CardId::B3013Budew, 0)));
+    end_turn(game, 1);
+}
+
+/// The state `player`'s bot searches from: only what that player can see.
+fn searched_by(state: &State, player: usize) -> State {
+    PlayerObservation::from_state(state, player, &RevealedKnowledge::default())
+        .search_state(&mut StdRng::seed_from_u64(9))
+}
+
+fn saved_and_loaded(state: &State) -> State {
+    serde_json::from_str(&serde_json::to_string(state).unwrap()).unwrap()
 }
 
 /// The choices the last action left to player 0.
