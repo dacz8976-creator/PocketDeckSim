@@ -1317,11 +1317,27 @@ pub(crate) fn apply_common_action_prefix(state: &mut State, action: &Action) {
 /// Remove only publicly impossible Bench choices from an ordinary switch frame after every
 /// knockout wave has settled. The existing frame remains the eligibility upper bound: this does
 /// not add targets or reconsider card-specific switch restrictions.
+///
+/// The same for an offered "when you play this Pokémon" Ability (Sudden Duplication, Swift Shot) whose
+/// holder is gone: a Basic kept in play only by Starting Plains' +20 loses it when it evolves, so the
+/// evolution can be Knocked Out at once, with the offer already on the stack (upstream #442).
 fn prune_stale_bench_activate_choices(state: &mut State) {
     let in_play_pokemon = &state.in_play_pokemon;
-    state.move_generation_stack.retain_mut(|(_, choices)| {
+    state.move_generation_stack.retain_mut(|(actor, choices)| {
         if choices.is_empty() {
             return true;
+        }
+        let offered = choices.len();
+        choices.retain(|choice| match choice {
+            SimpleAction::UseAbility { in_play_idx } => {
+                in_play_pokemon[*actor][*in_play_idx].is_some()
+            }
+            _ => true,
+        });
+        if choices.len() < offered
+            && choices.iter().all(|choice| matches!(choice, SimpleAction::Noop))
+        {
+            return false; // only "no" is left to an offer that is gone
         }
 
         let mut target_player = None;

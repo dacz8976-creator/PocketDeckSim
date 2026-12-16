@@ -10,3 +10,5 @@ mod confusion_test;
 mod on_play_turn_test;
 #[path = "mechanics/retreat_test.rs"]
 mod retreat_test;
+#[path = "mechanics/upstream_440_to_443_test.rs"]
+mod upstream_440_to_443_test;
