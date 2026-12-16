@@ -32,6 +32,7 @@ pub(crate) use core::on_knockout;
 pub use core::to_playable_card;
 pub(crate) use core::DamageModifierContext;
 pub(crate) use core::attack_hit_back_damage;
+pub(crate) use counterattack::ability_counterattack_damage;
 pub(crate) use counterattack::attack_counterattack_damage;
 pub(crate) use counterattack::get_counterattack_damage;
 pub(crate) use counterattack::giant_bomb_damage;

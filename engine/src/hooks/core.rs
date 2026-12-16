@@ -20,6 +20,7 @@ use crate::{
     stadiums::{
         get_arena_of_antiquity_damage_bonus, get_training_area_damage_bonus,
         is_bounded_field_active, is_hiking_trail_active, is_soothing_shore_active,
+        is_sunken_temple_active,
     },
     tools::{has_tool, tool_count},
     State,
@@ -1666,7 +1667,7 @@ fn printed_weakness_application(
 /// attack's part of the return damage of `holder_ref`; `receiver_ref` is the Attacking Pokémon it hits; `weakness_on` is
 /// P2's switch. The stages, in `modify_damage`'s order, read on what lasts on the board (as `persistent_defender_damage`):
 /// - prevention: Safeguard (`PreventAllDamageFromEx`) against a holder that is a Pokémon ex; on the Bench (after a
-///   self-switch attack) Protective Poncho and Shell Shield (`PreventDamageWhileBenched`);
+///   self-switch attack) Protective Poncho, Shell Shield (`PreventDamageWhileBenched`) and Sunken Temple;
 /// - before Weakness: Intimidating Fang (`ReduceOpponentActiveDamage`) of the receiving side's Active, the holder being the
 ///   opponent's Active; a hit back it takes to 0 does nothing, Weakness included (rules/05 #11);
 /// - Weakness, only while the receiver is Active: the printed rule, +20 when its Weakness is one of the holder's types
@@ -1708,7 +1709,8 @@ pub(crate) fn attack_hit_back_damage(
     }
     if !is_active
         && (matches!(ability_effect, Some(CardEffect::PreventDamageWhileBenched))
-            || has_tool(receiver, CardId::B2147ProtectivePoncho))
+            || has_tool(receiver, CardId::B2147ProtectivePoncho)
+            || is_sunken_temple_active(state))
     {
         debug!("The Benched receiver is protected: the hit back is prevented");
         return 0;
@@ -1869,7 +1871,7 @@ pub(crate) enum DefenderHit {
 ///   opponent's Active Pokemon" drops every defender stage below on the Active, as `skip_target_effects` does, and
 ///   the coin flip (Disguise still applies, as in `handle_damage_only`);
 /// - prevention: `PreventAllDamageFromEx` (Safeguard) from the defender's Ability, against an attacker ex; and on
-///   the Bench, Protective Poncho and `PreventDamageWhileBenched` (Shell Shield);
+///   the Bench, Protective Poncho, `PreventDamageWhileBenched` (Shell Shield) and Sunken Temple;
 /// - before Weakness: `ReduceOpponentActiveDamage` (Intimidating Fang) from the Ability of the defending side's
 ///   Active: the defender's own when it is the Active, the current Active's for a Benched hit; a hit it takes to 0
 ///   does nothing, Weakness included (rules/05 #11, Oct 19);
@@ -1908,7 +1910,8 @@ pub(crate) fn persistent_defender_damage(
     };
     if hit == DefenderHit::Benched
         && (matches!(ability_effect, Some(CardEffect::PreventDamageWhileBenched))
-            || (attacking_player != defending_player && has_tool(defender, CardId::B2147ProtectivePoncho)))
+            || (attacking_player != defending_player
+                && (has_tool(defender, CardId::B2147ProtectivePoncho) || is_sunken_temple_active(state))))
     {
         return (0.0, 0.0);
     }
@@ -2151,6 +2154,13 @@ pub(crate) fn modify_damage(
         && has_tool(receiving_pokemon, CardId::B2147ProtectivePoncho)
     {
         debug!("Protective Poncho: Preventing all damage to benched Pokémon");
+        return 0;
+    }
+
+    // Sunken Temple: the same for every Benched Pokémon. Damage reaches the opponent's Bench here only from
+    // an attack or an Ability; a Tool's answer to an attack is dealt in `handle_attack_retaliation`.
+    if target_idx != 0 && attacking_player != target_player && is_sunken_temple_active(state) {
+        debug!("Sunken Temple: Preventing all damage to benched Pokémon");
         return 0;
     }
 

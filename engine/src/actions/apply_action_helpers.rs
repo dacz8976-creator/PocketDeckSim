@@ -16,12 +16,13 @@ use crate::{
     card_ids::CardId,
     effects::{CardEffect, TurnEffect},
     hooks::{
-        attack_counterattack_damage, attack_hit_back_damage,
+        ability_counterattack_damage, attack_counterattack_damage, attack_hit_back_damage,
         get_counterattack_damage, giant_bomb_damage, maybe_attach_energy_on_damaged,
         maybe_shuffle_attacker_hand_card_on_damaged, modify_damage, on_attack_knockout,
         on_end_turn, on_knockout, should_poison_attacker, DamageModifierContext, GIANT_BOMB_THRESHOLD,
     },
     models::{Card, PlayedCard, StatusCondition, TrainerType},
+    stadiums::is_sunken_temple_active,
     state::GameOutcome,
     tools::has_tool,
     State,
@@ -820,7 +821,14 @@ pub(crate) fn handle_attack_retaliation(
         let Some(target) = state.in_play_pokemon[target_player][target_idx].as_ref() else { continue; };
         let attack_part = attack_counterattack_damage(target);
         let bomb_part = if bomb_set_off { giant_bomb_damage(target) } else { 0 };
-        let flat_part = get_counterattack_damage(state, target) - attack_part + bomb_part;
+        // Sunken Temple stops an Ability's answer (Rough Skin) to an attacker that its attack has moved to
+        // the Bench, not a Tool's.
+        let prevented_part = if attacking_idx != 0 && is_sunken_temple_active(state) {
+            ability_counterattack_damage(state, target)
+        } else {
+            0
+        };
+        let flat_part = get_counterattack_damage(state, target) - attack_part - prevented_part + bomb_part;
         let should_poison = should_poison_attacker(state, target);
         let as_attack = return_weakness_on();
         let mut hit_back = if attack_part == 0 {

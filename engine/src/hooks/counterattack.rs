@@ -19,13 +19,15 @@ pub(crate) fn get_counterattack_damage(state: &State, card: &PlayedCard) -> u32 
     // Temporary counterattack effects (e.g. Alolan Sandslash's Spike Armor).
     total_damage += attack_counterattack_damage(card);
 
-    if let Some(AbilityMechanic::CounterattackDamage { amount }) =
-        get_in_play_ability_mechanic(state, card)
-    {
-        total_damage += amount;
-    }
+    total_damage + ability_counterattack_damage(state, card)
+}
 
-    total_damage
+/// The part of a Pokémon's return damage that its Ability does (Rough Skin, Counterattack and the like).
+pub(crate) fn ability_counterattack_damage(state: &State, card: &PlayedCard) -> u32 {
+    match get_in_play_ability_mechanic(state, card) {
+        Some(AbilityMechanic::CounterattackDamage { amount }) => *amount,
+        _ => 0,
+    }
 }
 
 /// The part of a Pokémon's return damage that an attack left (`CardEffect::Counterattack`: Cursed Jewel, Spike Armor,
