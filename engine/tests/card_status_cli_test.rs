@@ -1,9 +1,9 @@
 use std::process::Command;
 
-/// The sets upstream #430 added (Dual Fusion C1, SP1, promo P-C) and their printing counts. Their
-/// designs are implemented release by release, so these tests check that the cards are listed but
-/// pin neither which of them are still incomplete nor how many.
-const NEW_SETS: [(&str, usize); 3] = [("C1", 217), ("SP1", 30), ("P-C", 13)];
+/// The sets upstream #430 and #449 added (Dual Fusion C1, SP1, Legend of the Silver Ocean C2, promo
+/// P-C) and their printing counts. Their designs are implemented release by release, so these tests
+/// check that the cards are listed but pin neither which of them are still incomplete nor how many.
+const NEW_SETS: [(&str, usize); 4] = [("C1", 217), ("SP1", 30), ("C2", 132), ("P-C", 27)];
 
 fn set_of(card: &serde_json::Value) -> &str {
     let id = card["id"].as_str().expect("every card has a string id");
@@ -35,8 +35,8 @@ fn inventory_includes_new_printings_and_explicit_rule_boundaries() {
     assert_eq!(all["schema_version"], 1);
     assert_eq!(all["engine_version"], env!("CARGO_PKG_VERSION"));
     let cards = all["cards"].as_array().unwrap();
-    // 4,317 before the Dual Fusion data, plus its 260 printings.
-    assert_eq!(cards.len(), 4577);
+    // 4,317 before the Dual Fusion data, plus its 260 printings and the 146 of #449.
+    assert_eq!(cards.len(), 4723);
     for (set, count) in NEW_SETS {
         assert_eq!(
             cards.iter().filter(|card| set_of(card) == set).count(),
