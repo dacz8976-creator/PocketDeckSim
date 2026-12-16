@@ -775,6 +775,13 @@ fn forecast_effect_attack_by_mechanic(
         Mechanic::InflictSleepWithCoins { num_coins } => {
             inflict_sleep_with_coins_attack(attack.fixed_damage, *num_coins)
         }
+        Mechanic::DamagePerSpecificEnergy {
+            energy_type,
+            damage_per_energy,
+        } => extra_damage_per_specific_energy(state, 0, *energy_type, *damage_per_energy),
+        Mechanic::InflictStatusIfMovedFromBench { conditions } => {
+            inflict_status_if_moved_from_bench_attack(state, attack, conditions.clone())
+        }
         Mechanic::ChooseStatusToInflict { options } => {
             damage_and_choose_status_attack(attack.fixed_damage, options.clone())
         }
@@ -5447,6 +5454,23 @@ fn extra_damage_if_moved_from_bench_attack(
         base_damage
     };
     active_damage_doutcome(damage)
+}
+
+/// Alolan Raichu - Zip-Zap Surfing: `damage_multiple_status_attack` if the attacker moved from the
+/// Bench to the Active Spot this turn, else just the printed damage.
+fn inflict_status_if_moved_from_bench_attack(
+    state: &State,
+    attack: &Attack,
+    conditions: Vec<StatusCondition>,
+) -> AttackOutcomes {
+    if state
+        .get_active(state.current_player)
+        .moved_to_active_this_turn
+    {
+        damage_multiple_status_attack(conditions, attack)
+    } else {
+        active_damage_doutcome(attack.fixed_damage)
+    }
 }
 
 fn extra_damage_if_evolved_this_turn_attack(

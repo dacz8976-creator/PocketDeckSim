@@ -1213,4 +1213,17 @@ pub enum Mechanic {
     InflictSleepWithCoins {
         num_coins: usize,
     },
+    /// Kingdra's Aqua Burst (C2 019, C2 121): "This attack does 30 damage for each [W] Energy attached
+    /// to this Pokémon." The attack's `fixed_damage` is the per-Energy amount, so it is not added as a
+    /// base (unlike `ExtraDamagePerSpecificEnergy`, "N more damage for each").
+    DamagePerSpecificEnergy {
+        energy_type: EnergyType,
+        damage_per_energy: u32,
+    },
+    /// Alolan Raichu's Zip-Zap Surfing (C2 030, C2 115): the printed damage, and if this Pokémon moved
+    /// from the Bench to the Active Spot this turn, `conditions` on the opponent's Active Pokémon. The
+    /// same flag as `ExtraDamageIfMovedFromBench`: false once the Pokémon evolves (rules/04).
+    InflictStatusIfMovedFromBench {
+        conditions: Vec<StatusCondition>,
+    },
 }

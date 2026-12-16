@@ -3992,5 +3992,21 @@ pub static EFFECT_MECHANIC_MAP: LazyLock<HashMap<&'static str, Mechanic>> = Lazy
         Mechanic::InflictPoisonWithCustomCheckupDamage { checkup_damage: 30 },
     );
 
+    // Kingdra (C2 019 / 121) - Aqua Burst
+    map.insert(
+        "This attack does 30 damage for each [W] Energy attached to this Pokémon.",
+        Mechanic::DamagePerSpecificEnergy {
+            energy_type: EnergyType::Water,
+            damage_per_energy: 30,
+        },
+    );
+    // Alolan Raichu (C2 030 / 115) - Zip-Zap Surfing
+    map.insert(
+        "During this turn, if this Pokémon moved from your Bench to the Active Spot, your opponent's Active Pokémon is now Paralyzed.",
+        Mechanic::InflictStatusIfMovedFromBench {
+            conditions: vec![StatusCondition::Paralyzed],
+        },
+    );
+
     map
 });

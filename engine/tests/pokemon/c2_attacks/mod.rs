@@ -15,6 +15,7 @@ use deckgym::{
 use rand::{rngs::StdRng, SeedableRng};
 use EnergyType::{Colorless, Darkness, Fighting, Fire, Grass, Lightning, Metal, Psychic, Water};
 
+mod kingdra_and_raichu;
 mod reused_mechanics;
 
 fn ready(id: CardId, energy: &[EnergyType]) -> PlayedCard {
