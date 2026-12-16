@@ -989,11 +989,12 @@ pub(crate) fn handle_knockouts_with_prior(
                 // flipped at forecast time, and a heads branch tagged this Pokémon with
                 // DenyKnockoutPoints. The knockout itself still stands — only the score is denied.
                 // Goal-Saving Chop denies every point of a player for a turn the same way.
+                let points_blocked = state.cannot_get_points(ko_initiator);
                 let (points_denied, points_won) = {
                     let ko_pokemon = state.in_play_pokemon[ko_receiver][ko_pokemon_idx]
                         .as_ref()
                         .expect("Pokemon should be there if knocked out");
-                    let points_denied = state.cannot_get_points(ko_initiator)
+                    let points_denied = points_blocked
                         || ko_pokemon
                             .get_effective_card_effects(state)
                             .iter()
@@ -1015,8 +1016,10 @@ pub(crate) fn handle_knockouts_with_prior(
                     ko_initiator,
                     points_won,
                     state.points[ko_initiator],
-                    if points_denied {
-                        " (points denied: a coin flip or Goal-Saving Chop)"
+                    if points_blocked {
+                        " (Goal-Saving Chop: they can't get any points this turn)"
+                    } else if points_denied {
+                        " (point-denial coin flip came up heads)"
                     } else {
                         ""
                     }
