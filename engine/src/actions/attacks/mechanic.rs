@@ -285,6 +285,7 @@ pub enum Mechanic {
     /// damage to 2 of your opponent's Pokémon." Discard the listed Energy from the attacker, then
     /// deal `damage` to each of 2 of the opponent's Pokémon (chosen, Active or Benched); with fewer
     /// than 2 in play, to each of them (rules/04: an effect does as much as it can).
+    /// `energies` is empty for Dragapult's Dragon Darts, which discards nothing.
     SelfDiscardEnergyAndDamageTwoOpponentPokemon {
         energies: Vec<EnergyType>,
         damage: u32,

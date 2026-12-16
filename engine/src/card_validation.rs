@@ -117,6 +117,9 @@ pub fn implementation_limitations(card_id: CardId) -> &'static [&'static str] {
         CardId::C1051Jigglypuff | CardId::C1184Jigglypuff => &[
             "Unverified Pokémon TCG Pocket boundary (not filmed): an ordinary Sleep that lands on a Pokémon already Asleep from Soothing Lullaby replaces it, so that Pokémon flips 1 coin at Pokémon Checkup instead of 2 (the reset reading, as upstream). Card text, not filmed: a Soothing Lullaby Sleep flips 2 coins at Pokémon Checkup and wakes only if both are heads.",
         ],
+        CardId::C2047Hoopa => &[
+            "Open Pokémon TCG Pocket rule (to be filmed): whether Devilish Hands's hits on the Active Pokémon get Weakness. The engine keeps its reading for this wording (Dragonite's Draco Meteor; rules/02 §3, one source): the hits on one Pokémon are added up, then Weakness (+20) counts once on the Active Pokémon's total and never on the Bench.",
+        ],
         _ => &[],
     }
 }
