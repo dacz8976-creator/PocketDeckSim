@@ -470,6 +470,13 @@ fn forecast_ability_by_mechanic(
         AbilityMechanic::RandomEvolutionFromDeck { .. } => {
             panic!("RandomEvolutionFromDeck is a passive ability")
         }
+        AbilityMechanic::DamageEachDamagedOpponentPokemon { amount } => {
+            damage_each_damaged_opponent(in_play_idx, *amount)
+        }
+        AbilityMechanic::IncreaseDamageForBasicInPlay { .. } => {
+            panic!("IncreaseDamageForBasicInPlay is a passive ability")
+        }
+        AbilityMechanic::NoToolsFromHand => panic!("NoToolsFromHand is a passive ability"),
     }
 }
 
@@ -762,6 +769,19 @@ fn damage_opponent_active_if_arceus_in_play(amount: u32) -> Outcomes {
             false,
             None,
         );
+    })
+}
+
+/// Venomoth's Stinging Scales: all the hits land together, so they settle in one Knock Out wave.
+fn damage_each_damaged_opponent(in_play_idx: usize, amount: u32) -> Outcomes {
+    Outcomes::single_fn(move |_rng, state, action| {
+        let opponent = (action.actor + 1) % 2;
+        let targets: Vec<(u32, usize, usize)> = state
+            .enumerate_in_play_pokemon(opponent)
+            .filter(|(_, pokemon)| pokemon.is_damaged())
+            .map(|(idx, _)| (amount, opponent, idx))
+            .collect();
+        handle_damage(state, (action.actor, in_play_idx), &targets, false, None);
     })
 }
 

@@ -119,6 +119,7 @@ pub(crate) fn opening_ability_class(mechanic: &AbilityMechanic) -> OpeningAbilit
         | AbilityMechanic::CheckupHealAllYourPokemon { .. }
         | AbilityMechanic::CoinFlipStatusOpponentActive { .. }
         | AbilityMechanic::CoinFlipSwitchInOpponentBenchToActive
+        | AbilityMechanic::DamageEachDamagedOpponentPokemon { .. }
         | AbilityMechanic::DamageOneOpponentPokemon { .. }
         | AbilityMechanic::DamageOpponentActiveIfArceusInPlay { .. }
         | AbilityMechanic::DiscardEnergyToIncreaseTypeDamage { .. }
@@ -128,6 +129,7 @@ pub(crate) fn opening_ability_class(mechanic: &AbilityMechanic) -> OpeningAbilit
         | AbilityMechanic::FlipMoreCoinsForNamedAttack { .. }
         | AbilityMechanic::HealAllYourPokemon { .. }
         | AbilityMechanic::HealOneYourPokemonExAndDiscardRandomEnergy { .. }
+        | AbilityMechanic::IncreaseDamageForBasicInPlay { .. }
         | AbilityMechanic::IncreaseDamageForTwoTypesInPlay { .. }
         | AbilityMechanic::IncreaseDamageForTypeInPlay { .. }
         | AbilityMechanic::IncreaseHpForTypeInPlay { .. }
@@ -137,6 +139,7 @@ pub(crate) fn opening_ability_class(mechanic: &AbilityMechanic) -> OpeningAbilit
         | AbilityMechanic::MoveAllTypedEnergyFromBenchToActive { .. }
         | AbilityMechanic::MoveDamageFromOneYourPokemonToThisPokemon
         | AbilityMechanic::MoveTypedEnergyFromBenchToActive { .. }
+        | AbilityMechanic::NoToolsFromHand
         | AbilityMechanic::PreventAllHealing
         | AbilityMechanic::PreventOpponentActiveEvolution
         | AbilityMechanic::PutRentalCardInHand { .. }
@@ -323,7 +326,9 @@ mod tests {
 
     /// The class counts of the map as `census.py` classifies it (`VARIANT_CLASS` in R8's copy,
     /// `rl/results/r8_catchup_2026-10-29/census.py`), counted as flag settings over the map (a variant whose own fields
-    /// change its class counts once per setting): 134 over 128 variants, 164 entries. Before R8-07b added
+    /// change its class counts once per setting): 138 over 131 variants, 168 entries. Before the C2 cards
+    /// (Pidgeot's anywhere setting of `DrawCardsOncePerTurn`, then new anywhere-board variants; `census.py` does not
+    /// have those yet) it was 134 over 128, 164 entries in the map. Before R8-07b added
     /// `PutRentalCardInHand` (anywhere board) it was 133 over 127, before R8-05c added
     /// `PutRandomNamedFromDeckOnBenchOnEvolve` (on evolve) 132 over 126, before R8-05a added
     /// `ReduceDamageToYourTypeWhileInPlay` (anywhere board) 131 over 125, and before R8-04b added
@@ -359,7 +364,7 @@ mod tests {
             ("active any time", 26),
             ("active drawback", 2),
             ("bench only", 8),
-            ("anywhere board", 47),
+            ("anywhere board", 51),
             ("anywhere self", 31),
             ("on evolve", 13),
             ("on bench entry", 4),
@@ -368,7 +373,7 @@ mod tests {
         .into_iter()
         .collect();
         assert_eq!(counts, expected);
-        assert_eq!(settings.len(), 134);
+        assert_eq!(settings.len(), 138);
     }
 
     const ALTARIA: &str = "Energy: Psychic\n2 B1 196\n1 B1 102\n2 B1 184\n2 B3a 020\n2 B2b 040\n1 A4a 059\n2 P-A 007\n2 B1 225\n1 A1 225\n2 P-A 005\n1 B3 147\n1 B3b 064\n1 B2 153\n";

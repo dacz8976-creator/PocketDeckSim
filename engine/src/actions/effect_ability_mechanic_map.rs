@@ -926,6 +926,29 @@ pub static EFFECT_ABILITY_MECHANIC_MAP: LazyLock<HashMap<&'static str, AbilityMe
                 require_active: true,
             },
         );
+        // Pidgeot (C2 078) - Mach Draw
+        map.insert(
+            "Once during your turn, you may use this Ability. Draw a card.",
+            AbilityMechanic::DrawCardsOncePerTurn {
+                amount: 1,
+                require_active: false,
+            },
+        );
+        // Venomoth (C2 005 / C2 118 / P-C 014) - Stinging Scales
+        map.insert(
+            "Once during your turn, you may use this Ability. Do 10 damage to each of your opponent's Pokémon that has damage on it.",
+            AbilityMechanic::DamageEachDamagedOpponentPokemon { amount: 10 },
+        );
+        // Togekiss (C2 041 / 093) - Cheering Tailwind
+        map.insert(
+            "As long as this Pokémon is in play, attacks used by your Basic Pokémon do +30 damage to your opponent's Active Pokémon.",
+            AbilityMechanic::IncreaseDamageForBasicInPlay { amount: 30 },
+        );
+        // Claydol (C2 056) - Seal in Clay
+        map.insert(
+            "As long as this Pokémon is in play, each player can't attach any Pokémon Tools from their hand.",
+            AbilityMechanic::NoToolsFromHand,
+        );
 
         map
     });

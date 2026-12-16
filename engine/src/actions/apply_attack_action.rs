@@ -774,6 +774,27 @@ fn forecast_effect_attack_by_mechanic(
         Mechanic::InflictSleepWithCoins { num_coins } => {
             inflict_sleep_with_coins_attack(attack.fixed_damage, *num_coins)
         }
+        Mechanic::DamagePerSpecificEnergy {
+            energy_type,
+            damage_per_energy,
+        } => extra_damage_per_specific_energy(state, 0, *energy_type, *damage_per_energy),
+        Mechanic::InflictStatusIfMovedFromBench { conditions } => {
+            inflict_status_if_moved_from_bench_attack(state, attack, conditions.clone())
+        }
+        Mechanic::EachPlayerDraws { amount } => {
+            each_player_draws_attack(attack.fixed_damage, *amount)
+        }
+        Mechanic::LookAtOpponentHandDamagePerTrainer { damage_per_trainer } => {
+            look_at_opponent_hand_damage_per_trainer(
+                acting_player,
+                state,
+                attack,
+                *damage_per_trainer,
+            )
+        }
+        Mechanic::CoinFlipRandomCardFromDiscardToHand => {
+            coin_flip_random_card_from_discard_to_hand(acting_player, state, attack.fixed_damage)
+        }
         Mechanic::ChooseStatusToInflict { options } => {
             damage_and_choose_status_attack(attack.fixed_damage, options.clone())
         }
@@ -1775,6 +1796,12 @@ fn forecast_effect_attack_by_mechanic(
         }
         Mechanic::SelfDiscardAllEnergyAndDelayedSpotKnockOut => {
             self_discard_all_energy_and_delayed_spot_knock_out()
+        }
+        Mechanic::OpponentCantGetPointsNextTurn => {
+            opponent_cant_get_points_next_turn(attack.fixed_damage)
+        }
+        Mechanic::SelfDiscardAllEnergyAndDelayedKnockOut => {
+            self_discard_all_energy_and_delayed_knock_out(attack.fixed_damage)
         }
         Mechanic::MoveEnergyFreelyAmongYourPokemon => {
             move_energy_freely_among_your_pokemon(attack.fixed_damage)
@@ -3653,6 +3680,90 @@ fn draw_and_damage_outcome(damage: u32, amount: u8) -> AttackOutcomes {
     })
 }
 
+/// Sinistea - Dual Draw. Both draws are part of the attack, not queued `DrawCard` actions, so the
+/// opponent has nothing to decide and a bot's search can go past the attack: an Unknown card drawn
+/// from the opponent's hidden deck stays Unknown in their hand.
+fn each_player_draws_attack(damage: u32, amount: usize) -> AttackOutcomes {
+    active_damage_effect_doutcome(damage, move |_, state, action| {
+        for player in [action.actor, 1 - action.actor] {
+            for _ in 0..amount {
+                state.maybe_draw_card(player);
+            }
+        }
+    })
+}
+
+/// Polteageist - Poltergeist: `damage_per_trainer` for each Trainer card in the opponent's hand, a
+/// Fossil included (rules/01: an Item card). The look comes before the damage, so a card the
+/// opponent draws for the Knock Out is not among those the attacker saw.
+fn look_at_opponent_hand_damage_per_trainer(
+    acting_player: usize,
+    state: &State,
+    attack: &Attack,
+    damage_per_trainer: u32,
+) -> AttackOutcomes {
+    let trainers = state.hands[1 - acting_player]
+        .iter()
+        .filter(|card| matches!(card, Card::Trainer(_)))
+        .count() as u32;
+    let cause = attack.title.clone();
+    AttackOutcomes::single(AttackOutcome::effect_then_damage(
+        move |_, state, action| {
+            let opponent = 1 - action.actor;
+            let cards = state.hands[opponent].clone();
+            state
+                .private_reveal_events
+                .push(crate::state::PrivateRevealEvent {
+                    viewer: action.actor,
+                    zone_owner: opponent,
+                    cause: cause.clone(),
+                    kind: crate::state::PrivateRevealKind::WholeHand,
+                    cards,
+                });
+        },
+        vec![(trainers * damage_per_trainer, true, 0)],
+    ))
+}
+
+/// Lechonk - Follow the Scent. On heads, one branch for each different card in the discard pile,
+/// weighted by its copies, so every physical card is equally likely and the forecast has at most one
+/// branch for each card there plus tails.
+fn coin_flip_random_card_from_discard_to_hand(
+    acting_player: usize,
+    state: &State,
+    damage: u32,
+) -> AttackOutcomes {
+    let discard_pile = &state.discard_piles[acting_player];
+    let mut copies: Vec<(&Card, usize)> = vec![];
+    for card in discard_pile {
+        match copies.iter_mut().find(|(seen, _)| *seen == card) {
+            Some((_, count)) => *count += 1,
+            None => copies.push((card, 1)),
+        }
+    }
+    let hand_is_full = state.hands[acting_player].len() >= 10;
+    AttackOutcomes::binomial_by_heads_weighted(1, |heads| {
+        if heads == 0 || hand_is_full || copies.is_empty() {
+            return vec![(1.0, active_damage_outcome(damage))];
+        }
+        copies
+            .iter()
+            .map(|&(card, count)| {
+                let card = card.clone();
+                let outcome = active_damage_effect_outcome(damage, move |_, state, action| {
+                    let pile = &mut state.discard_piles[action.actor];
+                    if let Some(idx) = pile.iter().position(|c| *c == card) {
+                        let returned = pile.remove(idx);
+                        state.hands[action.actor].push(returned);
+                    }
+                });
+                (count as f64 / discard_pile.len() as f64, outcome)
+            })
+            .collect()
+    })
+    .expect("the cards of a discard pile should form a valid distribution")
+}
+
 fn heal_one_your_pokemon_attack(amount: u32) -> AttackOutcomes {
     AttackOutcomes::single_effect(move |_rng, state, action| {
         let choices = state
@@ -3918,6 +4029,15 @@ fn damage_and_turn_effect_attack(
     let effect_clone = effect.clone();
     active_damage_effect_doutcome(damage, move |_, state, _| {
         state.add_turn_effect(effect_clone.clone(), effect_duration);
+    })
+}
+
+/// Machamp's Goal-Saving Chop: an effect on the player, not on a Pokémon, so nothing on the Defending
+/// Pokémon prevents it.
+fn opponent_cant_get_points_next_turn(damage: u32) -> AttackOutcomes {
+    active_damage_effect_doutcome(damage, |_, state, action| {
+        let player = (action.actor + 1) % 2;
+        state.add_turn_effect(TurnEffect::NoPoints { player }, 1);
     })
 }
 
@@ -5442,6 +5562,23 @@ fn extra_damage_if_moved_from_bench_attack(
         base_damage
     };
     active_damage_doutcome(damage)
+}
+
+/// Alolan Raichu - Zip-Zap Surfing: `damage_multiple_status_attack` if the attacker moved from the
+/// Bench to the Active Spot this turn, else just the printed damage.
+fn inflict_status_if_moved_from_bench_attack(
+    state: &State,
+    attack: &Attack,
+    conditions: Vec<StatusCondition>,
+) -> AttackOutcomes {
+    if state
+        .get_active(state.current_player)
+        .moved_to_active_this_turn
+    {
+        damage_multiple_status_attack(conditions, attack)
+    } else {
+        active_damage_doutcome(attack.fixed_damage)
+    }
 }
 
 fn extra_damage_if_evolved_this_turn_attack(
@@ -7050,6 +7187,11 @@ fn devolve_opponent_active(damage: u32) -> AttackOutcomes {
         devolved.attached_energy = active.attached_energy.clone();
         devolved.attached_tools = active.attached_tools.clone();
         devolved.cards_behind = active.cards_behind.clone();
+        // A Giant Bomb this attack's damage has set off stays attached and still answers, as a Rocky Helmet
+        // does (`handle_attack_retaliation`).
+        if active.remove_effect(&CardEffect::GiantBombSetOff) {
+            devolved.add_effect(CardEffect::GiantBombSetOff, 0);
+        }
 
         state.in_play_pokemon[opponent][0] = Some(devolved);
         state.hands[opponent].push(top_card);
@@ -9047,6 +9189,22 @@ fn self_discard_all_energy_and_delayed_spot_knock_out() -> AttackOutcomes {
             return;
         }
         state.move_generation_stack.push((action.actor, choices));
+    })
+}
+
+/// Jirachi's Doom Desire: the discard, then the mark on the Defending Pokémon, which Crystal Body, Clear
+/// Veil and the like prevent as any effect of an attack.
+fn self_discard_all_energy_and_delayed_knock_out(damage: u32) -> AttackOutcomes {
+    active_damage_effect_doutcome(damage, |_, state, action| {
+        let all_energy = state.get_active(action.actor).attached_energy.clone();
+        state.discard_from_active(action.actor, &all_energy);
+
+        let opponent = (action.actor + 1) % 2;
+        if !state.prevents_attack_effects(opponent, 0) {
+            state
+                .get_active_mut(opponent)
+                .add_effect(CardEffect::DelayedKnockOut, 1);
+        }
     })
 }
 

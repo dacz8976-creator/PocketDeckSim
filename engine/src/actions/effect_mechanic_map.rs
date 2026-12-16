@@ -1063,7 +1063,7 @@ pub static EFFECT_MECHANIC_MAP: LazyLock<HashMap<&'static str, Mechanic>> = Lazy
         "Flip a coin. If heads, during your opponent's next turn, prevent all damage done to this Pokémon by attacks.",
         Mechanic::DamageAndCardEffect {
             opponent: false,
-            effect: CardEffect::PreventAllDamageAndEffects,
+            effect: CardEffect::PreventAllDamageFromAttacks,
             duration: 1,
             coin_flip: true,
         },
@@ -3896,6 +3896,144 @@ pub static EFFECT_MECHANIC_MAP: LazyLock<HashMap<&'static str, Mechanic>> = Lazy
             opponent: true,
             benched: false,
         },
+    );
+
+    // Legend of the Silver Ocean (C2) and the new P-C cards (Dec 15, 2026): attacks older mechanics cover.
+    // Bellossom (C2 003 / 089) - Petal Blizzard
+    map.insert(
+        "This attack does 40 damage to each of your opponent's Pokémon.",
+        Mechanic::DamageAllOpponentPokemon { damage: 40 },
+    );
+    // Braixen (C2 013 / 091) - Alluring Fireball
+    map.insert(
+        "Switch in 1 of your opponent's Benched Pokémon to the Active Spot. If you do, this attack does 40 damage to the new Active Pokémon.",
+        Mechanic::SwitchInOpponentBenchedThenDamage {
+            damage: 40,
+            coin_flip: false,
+        },
+    );
+    // Mega Delphox ex (C2 014 / 100 / 109) - Mystic Flare
+    map.insert(
+        "Your opponent's Active Pokémon is now Burned and Confused.",
+        Mechanic::InflictStatusConditions {
+            conditions: vec![StatusCondition::Burned, StatusCondition::Confused],
+            target_opponent: true,
+        },
+    );
+    // Lapras (C2 022) - Tornado Shot
+    map.insert(
+        "Discard a [W] Energy from this Pokémon, and this attack also does 30 damage to 1 of your opponent's Benched Pokémon.",
+        Mechanic::SelfDiscardEnergyAndChoiceBenchDamage {
+            energies: vec![EnergyType::Water],
+            bench_damage: 30,
+        },
+    );
+    // Piplup ex (C2 025 / 102 / 111 / 131) - Bratty Bubble
+    map.insert(
+        "Take a [W] Energy from your Energy Zone and attach it to 1 of your Benched Pokémon.",
+        Mechanic::ChargeBench {
+            energies: vec![EnergyType::Water],
+            target_benched_type: None,
+        },
+    );
+    // Lanturn (C2 032) - Aqua Spark
+    map.insert(
+        "If this Pokémon has any [W] Energy attached, this attack does 60 more damage.",
+        Mechanic::ExtraDamageIfSelfHasTypeEnergy {
+            energy_type: EnergyType::Water,
+            extra_damage: 60,
+        },
+    );
+    // Hoopa (C2 047) - Devilish Hands (RulesUnverified: Weakness, `card_validation.rs`)
+    map.insert(
+        "1 of your opponent's Pokémon is chosen at random 6 times. For each time a Pokémon was chosen, do 20 damage to it.",
+        Mechanic::RandomSpreadDamage {
+            times: 6,
+            damage_per_hit: 20,
+            include_own_bench: false,
+        },
+    );
+    // Machop (C2 050) - Training
+    map.insert(
+        "Take a [F] Energy from your Energy Zone and attach it to this Pokémon.",
+        Mechanic::SelfChargeActive {
+            energies: vec![EnergyType::Fighting],
+        },
+    );
+    // Bisharp (C2 065) and Kingambit (C2 066) - Slashing Strike
+    map.insert(
+        "During your next turn, this Pokémon can't use Slashing Strike.",
+        Mechanic::DamageAndCardEffect {
+            opponent: false,
+            effect: CardEffect::CannotUseAttack("Slashing Strike".to_string()),
+            duration: 2,
+            coin_flip: false,
+        },
+    );
+    // Galarian Perrserker ex (C2 070 / 104 / 113) - Scritch-Scratch Nails
+    map.insert(
+        "Flip 2 coins. For each heads, discard a random Energy from your opponent's Active Pokémon.",
+        Mechanic::FlipCoinsDiscardOpponentEnergyPerHeads {
+            num_coins: 2,
+            nothing_if_no_heads: false,
+        },
+    );
+    // Dragapult (C2 075 / 097) - Dragon Darts: Dual Blizzard's two chosen targets, with no Energy to discard
+    map.insert(
+        "This attack does 60 damage to 2 of your opponent's Pokémon.",
+        Mechanic::SelfDiscardEnergyAndDamageTwoOpponentPokemon {
+            energies: vec![],
+            damage: 60,
+        },
+    );
+    // Mega Victreebel ex (P-C 017) - Noxious Acid
+    map.insert(
+        "Your opponent's Active Pokémon is now Poisoned. Do 30 damage to this Pokémon instead of the usual amount for this Special Condition.",
+        Mechanic::InflictPoisonWithCustomCheckupDamage { checkup_damage: 30 },
+    );
+
+    // Kingdra (C2 019 / 121) - Aqua Burst
+    map.insert(
+        "This attack does 30 damage for each [W] Energy attached to this Pokémon.",
+        Mechanic::DamagePerSpecificEnergy {
+            energy_type: EnergyType::Water,
+            damage_per_energy: 30,
+        },
+    );
+    // Alolan Raichu (C2 030 / 115) - Zip-Zap Surfing
+    map.insert(
+        "During this turn, if this Pokémon moved from your Bench to the Active Spot, your opponent's Active Pokémon is now Paralyzed.",
+        Mechanic::InflictStatusIfMovedFromBench {
+            conditions: vec![StatusCondition::Paralyzed],
+        },
+    );
+
+    // Sinistea (C2 048) - Dual Draw
+    map.insert(
+        "Each player draws a card.",
+        Mechanic::EachPlayerDraws { amount: 1 },
+    );
+    // Polteageist (C2 049 / 094) - Poltergeist
+    map.insert(
+        "Look at your opponent's hand, and this attack does 40 damage for each Trainer card you find there.",
+        Mechanic::LookAtOpponentHandDamagePerTrainer { damage_per_trainer: 40 },
+    );
+
+    // Lechonk (P-C 022) - Follow the Scent (RulesUnverified: a full hand, `card_validation.rs`)
+    map.insert(
+        "Flip a coin. If heads, put a random card from your discard pile into your hand.",
+        Mechanic::CoinFlipRandomCardFromDiscardToHand,
+    );
+
+    // Machamp (C2 052 / 095) - Goal-Saving Chop (RulesUnverified: the Checkups, `card_validation.rs`)
+    map.insert(
+        "During your opponent's next turn, they can't get any points.",
+        Mechanic::OpponentCantGetPointsNextTurn,
+    );
+    // Jirachi (C2 072 / 132) - Doom Desire
+    map.insert(
+        "Discard all Energy from this Pokémon. At the end of your opponent's next turn, Knock Out the Defending Pokémon.",
+        Mechanic::SelfDiscardAllEnergyAndDelayedKnockOut,
     );
 
     map

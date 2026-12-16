@@ -56,6 +56,8 @@ mod c1_lunala_test;
 mod c1_remaining_types_test;
 #[path = "pokemon/c1_water_test.rs"]
 mod c1_water_test;
+#[path = "pokemon/c2_attacks/mod.rs"]
+mod c2_attacks;
 #[path = "pokemon/camerupt_eruption_test.rs"]
 mod camerupt_eruption_test;
 #[path = "pokemon/carbink_glittering_gift_test.rs"]

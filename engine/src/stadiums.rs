@@ -58,6 +58,8 @@ static ARCADE_EFFECT: LazyLock<String> =
     LazyLock::new(|| stadium_effect_text_from_card_id(CardId::B4a072Arcade));
 static ABANDONED_STATION_EFFECT: LazyLock<String> =
     LazyLock::new(|| stadium_effect_text_from_card_id(CardId::C1131AbandonedStation));
+static SUNKEN_TEMPLE_EFFECT: LazyLock<String> =
+    LazyLock::new(|| stadium_effect_text_from_card_id(CardId::C2088SunkenTemple));
 
 pub fn is_stadium_effect_implemented(trainer_card: &TrainerCard) -> bool {
     ensure_stadium_trainer(trainer_card);
@@ -78,6 +80,7 @@ pub fn is_stadium_effect_implemented(trainer_card: &TrainerCard) -> bool {
             || e == RAINBOW_CAVE_EFFECT.as_str()
             || e == ARCADE_EFFECT.as_str()
             || e == ABANDONED_STATION_EFFECT.as_str()
+            || e == SUNKEN_TEMPLE_EFFECT.as_str()
     )
 }
 
@@ -234,6 +237,14 @@ pub fn can_use_arcade(state: &State, player: usize) -> bool {
         && !state.has_used_stadium[player]
         && state.hands[player].len() < 7
         && !state.decks[player].cards.is_empty()
+}
+
+/// Sunken Temple (C2 088): "Prevent all damage done to Benched Pokémon (both yours and your
+/// opponent's) by the opponent's attacks and Abilities." For a Benched Pokémon the opponent is its own
+/// player's opponent, so what a player does to their own Bench still lands; and a Tool's damage (Rocky
+/// Helmet, Giant Bomb) is neither an attack's nor an Ability's.
+pub fn is_sunken_temple_active(state: &State) -> bool {
+    has_stadium(state, CardId::C2088SunkenTemple)
 }
 
 /// Abandoned Station: "Once during each player's turn, that player may use this effect. Flip a

@@ -22,6 +22,7 @@ use crate::{
     stadiums::{
         get_arena_of_antiquity_damage_bonus, get_training_area_damage_bonus,
         is_bounded_field_active, is_hiking_trail_active, is_soothing_shore_active,
+        is_sunken_temple_active,
     },
     tools::{has_tool, tool_count},
     State,
@@ -499,19 +500,19 @@ pub(crate) fn on_end_turn(player_ending_turn: usize, state: &mut State) {
     {
         // The effect targets a SPOT, so a Pokémon that moved out of it is not hit and an empty
         // spot resolves to nothing.
-        let Some(occupant) = state.in_play_pokemon[target_player][target_in_play_idx].as_ref()
+        let Some(occupant) = state.in_play_pokemon[target_player][target_in_play_idx].as_mut()
         else {
             continue;
         };
 
-        // Armaldo's Abyssal Drop knocks the occupant out rather than dealing a printed number, so
-        // the damage is its remaining HP at trigger time — a bigger Pokémon standing in the spot
-        // does not survive it.
-        let amount = if knock_out {
-            occupant.get_remaining_hp()
-        } else {
-            amount
-        };
+        // Armaldo's Abyssal Drop Knocks the occupant Out rather than dealing a printed number. That is
+        // no damage, so what prevents damage on the Bench (Protective Poncho) doesn't stop it.
+        if knock_out {
+            debug!("Delayed spot Knock Out: player {target_player} slot {target_in_play_idx}");
+            occupant.set_remaining_hp(0);
+            crate::actions::handle_knockouts(state, (source_player, 0), false);
+            continue;
+        }
 
         debug!(
             "Delayed spot damage: Applying {} damage to player {} slot {} (ko={})",
@@ -526,21 +527,23 @@ pub(crate) fn on_end_turn(player_ending_turn: usize, state: &mut State) {
         );
     }
 
-    // Discard Metal Core Barrier from the opponent's Pokémon at the end of this player's turn.
+    // Discard Metal Core Barrier and Giant Bomb from the opponent's Pokémon at the end of this player's turn.
     // ("discard it at the end of your opponent's turn" — the tool owner is the other player)
     let tool_owner = (player_ending_turn + 1) % 2;
-    let barrier_indices: Vec<usize> = state.in_play_pokemon[tool_owner]
-        .iter()
-        .enumerate()
-        .filter(|(_, slot)| {
-            slot.as_ref()
-                .is_some_and(|p| has_tool(p, CardId::B2148MetalCoreBarrier))
-        })
-        .map(|(i, _)| i)
-        .collect();
-    for idx in barrier_indices {
-        debug!("Metal Core Barrier: Discarding at end of opponent's turn");
-        while state.discard_one_matching_tool(tool_owner, idx, CardId::B2148MetalCoreBarrier) {}
+    for (tool_id, name) in [
+        (CardId::B2148MetalCoreBarrier, "Metal Core Barrier"),
+        (CardId::C2084GiantBomb, "Giant Bomb"),
+    ] {
+        let holder_indices: Vec<usize> = state.in_play_pokemon[tool_owner]
+            .iter()
+            .enumerate()
+            .filter(|(_, slot)| slot.as_ref().is_some_and(|p| has_tool(p, tool_id)))
+            .map(|(i, _)| i)
+            .collect();
+        for idx in holder_indices {
+            debug!("{name}: Discarding at end of opponent's turn");
+            while state.discard_one_matching_tool(tool_owner, idx, tool_id) {}
+        }
     }
 
     // Check for Zeraora's Thunderclap Flash ability (on first turn only)
@@ -598,6 +601,31 @@ pub(crate) fn on_end_turn(player_ending_turn: usize, state: &mut State) {
     let other_player = (player_ending_turn + 1) % 2;
     apply_end_of_turn_berries_for_owner(other_player, state);
     apply_bad_dreams_damage_for_owner(other_player, state);
+    apply_delayed_knock_out(player_ending_turn, state);
+}
+
+/// Jirachi's Doom Desire: Knock Out the marked Active Pokémon of the player whose turn is ending. It is
+/// the other player's effect, so it comes after the ending player's own (rules/03 section 5), and not
+/// at all if those ended the game. It is no damage, so nothing cuts or prevents it, and the Pokémon
+/// that used it need not be in play any more.
+fn apply_delayed_knock_out(player_ending_turn: usize, state: &mut State) {
+    if state.is_game_over() {
+        return;
+    }
+    let Some(active) = state.in_play_pokemon[player_ending_turn][0].as_mut() else {
+        return;
+    };
+    let marked = active
+        .get_effects()
+        .iter()
+        .any(|(effect, _)| matches!(effect, CardEffect::DelayedKnockOut));
+    if !marked || active.is_knocked_out() {
+        return;
+    }
+    debug!("Doom Desire: Knocking Out {}", active.get_name());
+    active.set_remaining_hp(0);
+    let source = (player_ending_turn + 1) % 2;
+    crate::actions::handle_knockouts(state, (source, 0), false);
 }
 
 /// Deceptive Needle: At the end of your turn, if the [D] Pokémon this card is attached to is in
@@ -1344,6 +1372,7 @@ fn damage_reduction_scope_covers(scope: &DamageReductionScope, pokemon: &PlayedC
         DamageReductionScope::AllPokemon => true,
         DamageReductionScope::NamedPokemon(names) => names.contains(&pokemon.get_name()),
         DamageReductionScope::UltraBeasts => is_ultra_beast(&pokemon.get_name()),
+        DamageReductionScope::BasicPokemon => get_stage(pokemon) == BASIC_STAGE,
     }
 }
 
@@ -1650,7 +1679,7 @@ fn printed_weakness_application(
 /// attack's part of the return damage of `holder_ref`; `receiver_ref` is the Attacking Pokémon it hits; `weakness_on` is
 /// P2's switch. The stages, in `modify_damage`'s order, read on what lasts on the board (as `persistent_defender_damage`):
 /// - prevention: Safeguard (`PreventAllDamageFromEx`) against a holder that is a Pokémon ex; on the Bench (after a
-///   self-switch attack) Protective Poncho and Shell Shield (`PreventDamageWhileBenched`);
+///   self-switch attack) Protective Poncho, Shell Shield (`PreventDamageWhileBenched`) and Sunken Temple;
 /// - before Weakness: Intimidating Fang (`ReduceOpponentActiveDamage`) of the receiving side's Active, the holder being the
 ///   opponent's Active; a hit back it takes to 0 does nothing, Weakness included (rules/05 #11);
 /// - Weakness, only while the receiver is Active: the printed rule, +20 when its Weakness is one of the holder's types
@@ -1692,7 +1721,8 @@ pub(crate) fn attack_hit_back_damage(
     }
     if !is_active
         && (matches!(ability_effect, Some(CardEffect::PreventDamageWhileBenched))
-            || has_tool(receiver, CardId::B2147ProtectivePoncho))
+            || has_tool(receiver, CardId::B2147ProtectivePoncho)
+            || is_sunken_temple_active(state))
     {
         debug!("The Benched receiver is protected: the hit back is prevented");
         return 0;
@@ -1853,7 +1883,7 @@ pub(crate) enum DefenderHit {
 ///   opponent's Active Pokemon" drops every defender stage below on the Active, as `skip_target_effects` does, and
 ///   the coin flip (Disguise still applies, as in `handle_damage_only`);
 /// - prevention: `PreventAllDamageFromEx` (Safeguard) from the defender's Ability, against an attacker ex; and on
-///   the Bench, Protective Poncho and `PreventDamageWhileBenched` (Shell Shield);
+///   the Bench, Protective Poncho, `PreventDamageWhileBenched` (Shell Shield) and Sunken Temple;
 /// - before Weakness: `ReduceOpponentActiveDamage` (Intimidating Fang) from the Ability of the defending side's
 ///   Active: the defender's own when it is the Active, the current Active's for a Benched hit; a hit it takes to 0
 ///   does nothing, Weakness included (rules/05 #11, Oct 19);
@@ -1867,7 +1897,7 @@ pub(crate) enum DefenderHit {
 ///
 /// Left out, because they don't last or aren't the defender's: effects stored on the defender by attacks
 /// (`ReducedDamage`, `ReducedDamageFromEx`, `NoWeakness`, `PreventDamageFromBasic`, `PreventAllDamageAndEffects`,
-/// `PreventDamageIfLessOrEqual`, a stored `ReduceDamageFromAttacks`); Metal Core Barrier (it discards itself at the
+/// `PreventAllDamageFromAttacks`, `PreventDamageIfLessOrEqual`, a stored `ReduceDamageFromAttacks`); Metal Core Barrier (it discards itself at the
 /// end of the opponent's turn); turn effects; vulnerability; the attacker's bonuses and carried reductions; and
 /// Guts (`CoinFlipToSurviveKnockOut`, which saves a knockout rather than cutting damage). Abilities are read through
 /// the engine's suppression-aware lookup.
@@ -1892,7 +1922,8 @@ pub(crate) fn persistent_defender_damage(
     };
     if hit == DefenderHit::Benched
         && (matches!(ability_effect, Some(CardEffect::PreventDamageWhileBenched))
-            || (attacking_player != defending_player && has_tool(defender, CardId::B2147ProtectivePoncho)))
+            || (attacking_player != defending_player
+                && (has_tool(defender, CardId::B2147ProtectivePoncho) || is_sunken_temple_active(state))))
     {
         return (0.0, 0.0);
     }
@@ -2138,7 +2169,14 @@ pub(crate) fn modify_damage(
         return 0;
     }
 
-    // The three protections below cover damage "by attacks" only, as Safeguard and Shell Shield above do: an
+    // Sunken Temple: the same for every Benched Pokémon. Damage reaches the opponent's Bench here only from
+    // an attack or an Ability; a Tool's answer to an attack is dealt in `handle_attack_retaliation`.
+    if target_idx != 0 && attacking_player != target_player && is_sunken_temple_active(state) {
+        debug!("Sunken Temple: Preventing all damage to benched Pokémon");
+        return 0;
+    }
+
+    // The four protections below cover damage "by attacks" only, as Safeguard and Shell Shield above do: an
     // Ability's damage (Bad Dreams) goes through them (rules/09, laptop's Altaria card check).
     // Check for PreventAllDamageAndEffects (Shinx's Hide)
     if is_from_active_attack
@@ -2147,6 +2185,16 @@ pub(crate) fn modify_damage(
             .any(|effect| matches!(effect, CardEffect::PreventAllDamageAndEffects))
     {
         debug!("PreventAllDamageAndEffects: Preventing all damage and effects");
+        return 0;
+    }
+
+    // Check for PreventAllDamageFromAttacks (Chansey's Scrunch)
+    if is_from_active_attack
+        && target_effects
+            .iter()
+            .any(|effect| matches!(effect, CardEffect::PreventAllDamageFromAttacks))
+    {
+        debug!("PreventAllDamageFromAttacks: Preventing all damage");
         return 0;
     }
 
@@ -2383,7 +2431,8 @@ fn has_non_power_unown_in_play(state: &State, player: usize) -> bool {
 
 /// Every damage bonus the *attacker's board* grants to an active-to-active attack, summed over the
 /// attacking player's in-play Pokémon: the type-boost abilities (Lucario's Fighting Coach,
-/// Aegislash's Royal Command), Unown's POWER, and Politoed's Lordly Cheering. Each of these is
+/// Aegislash's Royal Command), Unown's POWER, Politoed's Lordly Cheering, and Togekiss's Cheering
+/// Tailwind (an attacker whose stage in play is Basic). Each of these is
 /// printed on a Pokémon other than (or as well as) the attacker, so none can be read off the
 /// attacker's own ability the way `get_ability_damage_increase` does.
 fn get_board_ability_damage_bonus(
@@ -2422,6 +2471,12 @@ fn get_board_ability_damage_bonus(
                 }
                 AbilityMechanic::UnownPower { amount } if power_unown_enabled => {
                     debug!("Unown POWER: Increasing damage by {amount}");
+                    bonus += amount;
+                }
+                AbilityMechanic::IncreaseDamageForBasicInPlay { amount }
+                    if get_stage(attacking_pokemon) == BASIC_STAGE =>
+                {
+                    debug!("Cheering Tailwind: Increasing damage by {amount}");
                     bonus += amount;
                 }
                 // "As long as this Pokémon is on your Bench" — idx 0 is the Active Spot.
@@ -3656,6 +3711,11 @@ mod persistent_defender_damage_tests {
         assert_eq!(both_on(&state, 30, None, 1), ((0.0, 0.0), 0.0));
         let state = duel(vec![mon(CardId::A1001Bulbasaur), mon(CardId::B1a018Wartortle)], heatmor());
         assert_eq!(both_on(&state, 30, None, 1), ((0.0, 0.0), 0.0));
+        // So does Sunken Temple, for every Benched Pokemon; the Active still takes its damage.
+        let mut state = duel(vec![mon(CardId::A1001Bulbasaur), mon(CardId::B4011VespiquenEx)], heatmor());
+        state.active_stadium = Some(get_card_by_enum(CardId::C2088SunkenTemple));
+        assert_eq!(both_on(&state, 30, None, 1), ((0.0, 0.0), 0.0));
+        assert_eq!(both_on(&state, 10, None, 0), ((30.0, 30.0), 30.0));
         // Intimidating Fang works from the Active Spot: a benched Luxray's does nothing, an Active Luxray's cuts the
         // damage to a benched Pokemon.
         let state = duel(vec![mon(CardId::A1001Bulbasaur), mon(CardId::A3a015Luxray)], heatmor());

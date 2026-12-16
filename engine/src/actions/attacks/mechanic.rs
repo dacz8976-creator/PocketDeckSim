@@ -285,6 +285,7 @@ pub enum Mechanic {
     /// damage to 2 of your opponent's Pokémon." Discard the listed Energy from the attacker, then
     /// deal `damage` to each of 2 of the opponent's Pokémon (chosen, Active or Benched); with fewer
     /// than 2 in play, to each of them (rules/04: an effect does as much as it can).
+    /// `energies` is empty for Dragapult's Dragon Darts, which discards nothing.
     SelfDiscardEnergyAndDamageTwoOpponentPokemon {
         energies: Vec<EnergyType>,
         damage: u32,
@@ -1212,4 +1213,41 @@ pub enum Mechanic {
     InflictSleepWithCoins {
         num_coins: usize,
     },
+    /// Kingdra's Aqua Burst (C2 019, C2 121): "This attack does 30 damage for each [W] Energy attached
+    /// to this Pokémon." The attack's `fixed_damage` is the per-Energy amount, so it is not added as a
+    /// base (unlike `ExtraDamagePerSpecificEnergy`, "N more damage for each").
+    DamagePerSpecificEnergy {
+        energy_type: EnergyType,
+        damage_per_energy: u32,
+    },
+    /// Alolan Raichu's Zip-Zap Surfing (C2 030, C2 115): the printed damage, and if this Pokémon moved
+    /// from the Bench to the Active Spot this turn, `conditions` on the opponent's Active Pokémon. The
+    /// same flag as `ExtraDamageIfMovedFromBench`: false once the Pokémon evolves (rules/04).
+    InflictStatusIfMovedFromBench {
+        conditions: Vec<StatusCondition>,
+    },
+    /// Sinistea's Dual Draw (C2 048): "Each player draws a card." Each draw is skipped at a 10-card hand
+    /// or with an empty deck, as any draw is.
+    EachPlayerDraws {
+        amount: usize,
+    },
+    /// Polteageist's Poltergeist (C2 049, C2 094): "Look at your opponent's hand, and this attack does
+    /// 40 damage for each Trainer card you find there." The attack's `fixed_damage` is the per-card
+    /// amount, so it is not added as a base. The look is recorded for the attacker as a whole-hand
+    /// reveal. Until then the hand is hidden: `observation::hidden_continuation_reason` stops a bot's
+    /// search at this attack, by its text.
+    LookAtOpponentHandDamagePerTrainer {
+        damage_per_trainer: u32,
+    },
+    /// Lechonk's Follow the Scent (P-C 022): "Flip a coin. If heads, put a random card from your discard
+    /// pile into your hand." Any kind of card. With 10 cards in hand it stays in the discard pile, as a
+    /// draw past 10 does (open rule, `card_validation.rs`).
+    CoinFlipRandomCardFromDiscardToHand,
+    /// Machamp's Goal-Saving Chop (C2 052, C2 095): the printed damage, then "During your opponent's
+    /// next turn, they can't get any points." (`TurnEffect::NoPoints`).
+    OpponentCantGetPointsNextTurn,
+    /// Jirachi's Doom Desire (C2 072, C2 132): "Discard all Energy from this Pokémon. At the end of your
+    /// opponent's next turn, Knock Out the Defending Pokémon." Marks the Pokémon
+    /// (`CardEffect::DelayedKnockOut`), not its spot as `SelfDiscardAllEnergyAndDelayedSpotKnockOut` does.
+    SelfDiscardAllEnergyAndDelayedKnockOut,
 }

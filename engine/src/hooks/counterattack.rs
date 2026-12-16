@@ -19,13 +19,15 @@ pub(crate) fn get_counterattack_damage(state: &State, card: &PlayedCard) -> u32 
     // Temporary counterattack effects (e.g. Alolan Sandslash's Spike Armor).
     total_damage += attack_counterattack_damage(card);
 
-    if let Some(AbilityMechanic::CounterattackDamage { amount }) =
-        get_in_play_ability_mechanic(state, card)
-    {
-        total_damage += amount;
-    }
+    total_damage + ability_counterattack_damage(state, card)
+}
 
-    total_damage
+/// The part of a Pokémon's return damage that its Ability does (Rough Skin, Counterattack and the like).
+pub(crate) fn ability_counterattack_damage(state: &State, card: &PlayedCard) -> u32 {
+    match get_in_play_ability_mechanic(state, card) {
+        Some(AbilityMechanic::CounterattackDamage { amount }) => *amount,
+        _ => 0,
+    }
 }
 
 /// The part of a Pokémon's return damage that an attack left (`CardEffect::Counterattack`: Cursed Jewel, Spike Armor,
@@ -39,6 +41,16 @@ pub(crate) fn attack_counterattack_damage(card: &PlayedCard) -> u32 {
             _ => None,
         })
         .sum::<u32>()
+}
+
+/// Giant Bomb (C2 084): "If the Pokémon this card is attached to is in the Active Spot and takes 120 or
+/// more damage from an attack from your opponent's Pokémon, do 80 damage to the Attacking Pokémon."
+pub(crate) const GIANT_BOMB_THRESHOLD: u32 = 120;
+
+/// What `holder`'s Giant Bombs do once a hit has set them off: 80 each. Kept apart from
+/// `get_counterattack_damage`, which answers every hit.
+pub(crate) fn giant_bomb_damage(holder: &PlayedCard) -> u32 {
+    80 * tool_count(holder, CardId::C2084GiantBomb)
 }
 
 /// Jellicent's Bouncy Body: "If this Pokémon is in the Active Spot and is damaged by an attack from

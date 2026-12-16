@@ -6,6 +6,10 @@ mod barry_test;
 mod c1_items_test;
 #[path = "trainers/c1_sweet_honey_test.rs"]
 mod c1_sweet_honey_test;
+#[path = "trainers/c2_blind/mod.rs"]
+mod c2_blind;
+#[path = "trainers/c2_trainers_fork_test.rs"]
+mod c2_trainers_fork_test;
 #[path = "trainers/card_fetch_trainers_test.rs"]
 mod card_fetch_trainers_test;
 #[path = "trainers/cynthia_test.rs"]

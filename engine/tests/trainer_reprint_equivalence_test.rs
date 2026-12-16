@@ -102,8 +102,8 @@ fn every_printing_resolves_to_the_first_printing_of_its_name_and_text() {
         .iter()
         .filter(|p| p.id != p.canonical && p.card.trainer_card_type == TrainerType::Fossil)
         .count();
-    // 416 Trainer printings; 239 reprints, 3 of them Old Amber.
-    assert_eq!((all.len(), reprints, fossil_reprints), (416, 239, 3));
+    // 427 Trainer printings (C2 and P-C 023 added 11); 243 reprints (C2 added 4), 3 of them Old Amber.
+    assert_eq!((all.len(), reprints, fossil_reprints), (427, 243, 3));
 }
 
 /// Player 0 to act on turn 3, a nonempty deck (from the initialized game), a Charmander in hand,
@@ -344,7 +344,7 @@ fn every_reprint_plays_as_its_canonical_printing() {
             played.push(printing.id);
         }
     }
-    assert_eq!(reprints.len(), 239);
+    assert_eq!(reprints.len(), 243);
     // Every B4b reprint but Wallace's is legal on this board (`b4b_reprint_arms_test.rs`), so at
     // least those 80 went through their whole course here.
     for printing in &reprints {
@@ -508,9 +508,9 @@ fn every_reprint_takes_the_route_its_canonical_printing_takes() {
         // legal.
         assert_eq!(routes_of("Sweet Honey"), vec![Route::MistyTarget], "{board_name}");
         assert_eq!(routes_of("Team Rocket's Researcher").len(), 1, "{board_name}");
-        // The coin Trainers that `b4b_reprint_arms_test.rs` runs under Luxury Coin.
+        // The coin Trainers that `b4b_reprint_arms_test.rs` runs under Luxury Coin, and Grimsley (C2).
         let coin_route = if luxury_coin_ready { Route::LuxuryCoin } else { Route::Plain };
-        for name in ["Lucky Ice Pop", "Electric Generator", "Order Pad", "Arven"] {
+        for name in ["Lucky Ice Pop", "Electric Generator", "Order Pad", "Arven", "Grimsley"] {
             let found = routes_of(name);
             assert!(!found.is_empty(), "{name} should be legal on {board_name}");
             assert!(

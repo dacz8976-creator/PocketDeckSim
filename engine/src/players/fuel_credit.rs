@@ -8,7 +8,7 @@
 //! The recovery class is every card whose effect attaches Energy from its owner's discard pile to a Pokémon, found
 //! from the card texts (the test below walks every card and fails on one it doesn't classify). Today: Dragon's Blessing
 //! (Dragonair B4 117), Combust (Flareon ex A3b 009), Flame Patch (B1 217), Professor Sada (B3a 072), Lusamine
-//! (A3a 069) and Volkner (A2 153), reprints included. No attack, Tool or Stadium does it today; a Tool or Stadium that
+//! (A3a 069), Volkner (A2 153) and Silver Feather (C2 083), reprints included. No attack, Tool or Stadium does it today; a Tool or Stadium that
 //! does would be read through the same text table.
 //!
 //! Who can see what (Dustin's condition two):
@@ -40,7 +40,7 @@ enum RecoveryTarget {
     Ancient,
     /// Ultra Beasts (Lusamine).
     UltraBeast,
-    /// Pokémon with one of these names (Volkner: Electivire or Luxray).
+    /// Pokémon with one of these names (Volkner: Electivire or Luxray; Silver Feather: Lugia ex).
     Named(&'static [&'static str]),
 }
 
@@ -88,16 +88,19 @@ const FLAME_PATCH: &str = "Attach a [R] Energy from your discard pile to your Ac
 const PROFESSOR_SADA: &str = "Attach 3 different types of Energy from your discard pile to your Ancient Pokémon in any way you like.";
 const LUSAMINE: &str = "You can use this card only if your opponent has gotten at least 1 point.Choose 1 of your Ultra Beasts. Attach 2 random Energy from your discard pile to that Pokémon.";
 const VOLKNER: &str = "Choose 1 of your Electivire or Luxray. Attach 2 [L] Energy from your discard pile to that Pokémon.";
+const SILVER_FEATHER: &str = "Attach 2 [W] Energy from your discard pile to your Active Lugia ex.";
 
 /// The recovery effect of a Trainer card (Item, Supporter, Tool or Stadium), keyed on its printed text. Each copy moves
 /// what one play moves: Flame Patch one [R]; Professor Sada one Energy of each different type, up to 3 (Dustin,
-/// Sept 26: one type moves one, two types two, three or more types three); Lusamine 2 of any type; Volkner 2 [L].
+/// Sept 26: one type moves one, two types two, three or more types three); Lusamine 2 of any type; Volkner 2 [L];
+/// Silver Feather 2 [W].
 fn trainer_recovery(trainer: &TrainerCard) -> Option<Recovery> {
     let (moves, per_play, different_types, target, needs_opponent_point) = match trainer.effect.as_str() {
         FLAME_PATCH => (Some(EnergyType::Fire), 1, false, RecoveryTarget::ActiveOfType(EnergyType::Fire), false),
         PROFESSOR_SADA => (None, 3, true, RecoveryTarget::Ancient, false),
         LUSAMINE => (None, 2, false, RecoveryTarget::UltraBeast, true),
         VOLKNER => (Some(EnergyType::Lightning), 2, false, RecoveryTarget::Named(&["Electivire", "Luxray"]), false),
+        SILVER_FEATHER => (Some(EnergyType::Water), 2, false, RecoveryTarget::Named(&["Lugia ex"]), false),
         _ => return None,
     };
     Some(Recovery { moves, per_play: Some(per_play), different_types, target, holder_on_bench: false, needs_opponent_point })
@@ -278,7 +281,7 @@ mod tests {
         }
         classified.sort();
         classified.dedup();
-        assert_eq!(classified, ["Dragonair", "Flame Patch", "Flareon ex", "Lusamine", "Professor Sada", "Volkner"]);
+        assert_eq!(classified, ["Dragonair", "Flame Patch", "Flareon ex", "Lusamine", "Professor Sada", "Silver Feather", "Volkner"]);
         // Dragonair's other printings have no Ability; only B4 117's does.
         assert!(get_ability_mechanic(&get_card_by_enum(CardId::B4117Dragonair)).and_then(ability_recovery).is_some());
     }
@@ -381,6 +384,10 @@ mod tests {
         board(&mut state, 0, &[CardId::A2057Electivire]);
         state.hands[0].push(get_card_by_enum(CardId::A2153Volkner));
         assert_eq!(fuel_credit(&state, 0, true, &[LIGHTNING; 3]), 30.0, "Volkner: two [L]");
+        let mut state = fresh();
+        board(&mut state, 0, &[CardId::C2079LugiaEx]);
+        state.hands[0].push(get_card_by_enum(CardId::C2083SilverFeather));
+        assert_eq!(fuel_credit(&state, 0, true, &[WATER, WATER, WATER, LIGHTNING]), 30.0, "Silver Feather: two [W]");
         let mut state = fresh();
         board(&mut state, 0, &[CardId::A1033Charmander]);
         state.hands[0].push(get_card_by_enum(CardId::B1217FlamePatch));

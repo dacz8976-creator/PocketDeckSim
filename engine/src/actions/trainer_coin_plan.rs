@@ -75,9 +75,9 @@ fn is_ice_pop(id: CardId) -> bool {
     matches!(id, CardId::B2145LuckyIcePop)
 }
 
-/// Canonical printings only; the 30 printings they stand for (every printing of these 11 names)
+/// Canonical printings only; the 32 printings they stand for (every printing of these 12 names)
 /// take the direct route through `canonical_trainer_id`.
-const REGISTERED_DIRECT_PRODUCERS: [CardId; 11] = [
+const REGISTERED_DIRECT_PRODUCERS: [CardId; 12] = [
     CardId::A1220Misty,
     CardId::A2b072TeamRocketGrunt,
     CardId::A4159Fisher,
@@ -90,6 +90,7 @@ const REGISTERED_DIRECT_PRODUCERS: [CardId; 11] = [
     CardId::B4a070TeamRocketsMasterPlan,
     // R8-07a: its coins wait for its target, as Misty's do, and Luxury Coin covers them.
     CardId::C1119SweetHoney,
+    CardId::C2086Grimsley,
 ];
 
 fn is_registered_direct_producer(id: CardId) -> bool {
@@ -1396,7 +1397,7 @@ mod tests {
 
     #[test]
     fn registered_producer_census_drives_the_actual_route_guard() {
-        assert_eq!(REGISTERED_DIRECT_PRODUCERS.len(), 11);
+        assert_eq!(REGISTERED_DIRECT_PRODUCERS.len(), 12);
         for id in REGISTERED_DIRECT_PRODUCERS {
             assert!(is_registered_direct_producer(id), "missing {id:?}");
             assert_eq!(
@@ -1410,7 +1411,7 @@ mod tests {
 
     /// The census in printings: a Trainer takes the direct route exactly when its canonical
     /// printing is registered, which covers the same 28 printings the list named one by one
-    /// before R8-02, and Sweet Honey's two since R8-07a.
+    /// before R8-02, Sweet Honey's two since R8-07a and Grimsley's two.
     #[test]
     fn every_printing_of_a_registered_producer_takes_the_direct_route() {
         use strum::IntoEnumIterator;
@@ -1428,7 +1429,8 @@ mod tests {
             }
         }
         // The exact set the list named one by one before R8-02, so a printing swapped in or out
-        // fails here, not only a change in the count; R8-07a added the two Sweet Honey.
+        // fails here, not only a change in the count; R8-07a added the two Sweet Honey, C2 the two
+        // Grimsley.
         let mut expected: Vec<String> = [
             CardId::A1220Misty,
             CardId::A1267Misty,
@@ -1460,6 +1462,8 @@ mod tests {
             CardId::B4a094TeamRocketsMasterPlan,
             CardId::C1119SweetHoney,
             CardId::C1152SweetHoney,
+            CardId::C2086Grimsley,
+            CardId::C2107Grimsley,
         ]
         .iter()
         .map(|id| format!("{id:?}"))

@@ -310,6 +310,16 @@ pub(crate) fn forecast_trainer_action_unchecked(
         }
         CardId::C1130RisingStar => Outcomes::single_fn(skyla_effect),
         CardId::PC009GenomeConverterY => Outcomes::single_fn(genome_converter_y_effect),
+        CardId::C2083SilverFeather => Outcomes::single_fn(silver_feather_effect),
+        // Canari: "Put 2 random Basic [L] Pokémon from your deck into your hand."
+        CardId::C2085Canari => {
+            card_search_outcomes_with_filter_multiple(acting_player, state, 2, |card| {
+                card.is_basic() && card.is_type(EnergyType::Lightning)
+            })
+        }
+        CardId::C2086Grimsley => grimsley_outcomes(),
+        CardId::C2087YoungExpeditioner => Outcomes::single_fn(young_expeditioner_effect),
+        CardId::PC023Alder => Outcomes::single_fn(alder_effect),
         _ => panic!("Unsupported Trainer Card"),
     }
 }
@@ -977,6 +987,35 @@ fn barry_effect(_: &mut StdRng, state: &mut State, _: &Action) {
     );
 }
 
+/// Alder (P-C 023): "During this turn, attacks used by your Bouffalant and Volcarona cost 2 less [C]
+/// Energy."
+fn alder_effect(_: &mut StdRng, state: &mut State, _: &Action) {
+    state.add_turn_effect(
+        TurnEffect::ReducedAttackCostForSpecificPokemon {
+            amount: 2,
+            pokemon_names: vec!["Bouffalant".to_string(), "Volcarona".to_string()],
+        },
+        0,
+    );
+}
+
+/// Grimsley (C2 086): "Flip a coin. If heads, during this turn, attacks used by your Liepard or Bisharp do
+/// +100 damage to your opponent's Active Pokémon."
+fn grimsley_outcomes() -> Outcomes {
+    Outcomes::binary_coin(
+        Box::new(|_, state, _| {
+            state.add_turn_effect(
+                TurnEffect::IncreasedDamageForSpecificPokemon {
+                    amount: 100,
+                    pokemon_names: vec!["Liepard".to_string(), "Bisharp".to_string()],
+                },
+                0,
+            );
+        }),
+        Box::new(|_, _, _| {}),
+    )
+}
+
 fn adaman_effect(_: &mut StdRng, state: &mut State, action: &Action) {
     // During your opponent's next turn, all of your [M] Pokémon take -20 damage from attacks.
     state.add_turn_effect(
@@ -1062,7 +1101,7 @@ fn hau_effect(_: &mut StdRng, state: &mut State, _: &Action) {
 }
 
 /// Shared body of the "During your opponent's next turn, <scope> take -N damage from attacks from
-/// your opponent's Pokémon" cards (Blue, Jasmine, Cheren, Beast Wall). Duration 1 = this turn plus
+/// your opponent's Pokémon" cards (Blue, Jasmine, Cheren, Beast Wall, Young Expeditioner). Duration 1 = this turn plus
 /// the opponent's next turn.
 fn add_damage_reduction_for_next_turn(
     state: &mut State,
@@ -1110,6 +1149,18 @@ fn cheren_effect(_: &mut StdRng, state: &mut State, action: &Action) {
     // attacks from your opponent's Pokémon ex.
     let scope = named_scope(&["Watchog", "Stoutland"]);
     add_damage_reduction_for_next_turn(state, action.actor, 100, scope, true);
+}
+
+/// Young Expeditioner (C2 087): "During your opponent's next turn, all of your Basic Pokémon take -20
+/// damage from attacks from your opponent's Pokémon."
+fn young_expeditioner_effect(_: &mut StdRng, state: &mut State, action: &Action) {
+    add_damage_reduction_for_next_turn(
+        state,
+        action.actor,
+        20,
+        DamageReductionScope::BasicPokemon,
+        false,
+    );
 }
 
 fn beast_wall_effect(_: &mut StdRng, state: &mut State, action: &Action) {
@@ -2222,6 +2273,17 @@ fn eevee_bag_effect(_: &mut StdRng, state: &mut State, action: &Action) {
 
 fn flame_patch_effect(_: &mut StdRng, state: &mut State, action: &Action) {
     state.attach_energy_from_discard(action.actor, 0, &[EnergyType::Fire]);
+}
+
+/// Silver Feather (C2 083): "Attach 2 [W] Energy from your discard pile to your Active Lugia ex." With
+/// only one there, that one, as Volkner.
+fn silver_feather_effect(_: &mut StdRng, state: &mut State, action: &Action) {
+    let in_discard = state.discard_energies[action.actor]
+        .iter()
+        .filter(|energy| **energy == EnergyType::Water)
+        .count();
+    let energies = vec![EnergyType::Water; min(2, in_discard)];
+    state.attach_energy_from_discard(action.actor, 0, &energies);
 }
 
 fn copycat_effect(rng: &mut StdRng, state: &mut State, action: &Action) {

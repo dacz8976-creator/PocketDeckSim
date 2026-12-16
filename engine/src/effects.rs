@@ -128,11 +128,27 @@ pub enum CardEffect {
     /// The counterpart of `IncreasedDamageForAttack`: an effect on the Attacking Pokémon, so it is
     /// cut with `ReducedAttackDamage` in `hooks::modify_damage`, before Weakness, and like every
     /// stored effect it is cleared when the Pokémon leaves the Active Spot or evolves.
-    /// Kept last, so every earlier variant keeps its position (and its serialized index and hash).
+    /// Added after every earlier variant, so each keeps its position (and its serialized index and hash).
     ReducedDamageForAttack {
         attack_name: String,
         amount: u32,
     },
+    /// This Pokémon is Knocked Out at the end of its owner's turn (Jirachi's Doom Desire: "At the end of
+    /// your opponent's next turn, Knock Out the Defending Pokémon."). On the Pokémon, like
+    /// `DelayedDamage` and unlike `TurnEffect::DelayedSpotDamage`, so leaving the Active Spot or evolving
+    /// ends it. Resolved in `hooks::core::apply_delayed_knock_out`.
+    DelayedKnockOut,
+    /// Internal marker: one hit of an attack from the opponent's Pokémon did 120 or more damage to this
+    /// Pokémon while it was in the Active Spot with a Giant Bomb attached. Added where the damage lands
+    /// (`handle_damage_only`), read and removed by `handle_attack_retaliation` in the same attack, as
+    /// Rocky Helmet is. It stays when the attack itself moves the Pokémon to the Bench in between
+    /// (`PlayedCard::clear_status_and_effects`), since the hit has already landed.
+    GiantBombSetOff,
+    /// Prevent all damage done to this Pokémon by attacks (Chansey's Scrunch, Nosepass's Iron Defense).
+    /// Damage only, unlike `PreventAllDamageAndEffects`: Special Conditions and the other effects of attacks
+    /// still apply (rules/02 section 4).
+    /// Kept last, so every earlier variant keeps its position (and its serialized index and hash).
+    PreventAllDamageFromAttacks,
 }
 
 /// `CardEffect` duration for effects that read "until this Pokémon leaves the Active Spot": they
@@ -151,6 +167,9 @@ pub enum DamageReductionScope {
     NamedPokemon(Vec<String>),
     /// "all of your Ultra Beasts" (Beast Wall).
     UltraBeasts,
+    /// "all of your Basic Pokémon" (Young Expeditioner), a Fossil in play included. Kept last, so every
+    /// earlier variant keeps its position (and its serialized index and hash).
+    BasicPokemon,
 }
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,4 +271,11 @@ pub enum TurnEffect {
     /// their Pokémon" (Malamar's Evolution Jammer). Like the other `No*Cards` lock effects, this is
     /// un-scoped and relies on being added for the opponent's turn only.
     NoEvolutionFromHand,
+    /// "During your opponent's next turn, they can't get any points" (Machamp's Goal-Saving Chop).
+    /// `player` is the opponent who can't, and only while it is their own turn: see
+    /// `State::cannot_get_points`. Kept last, so every earlier variant keeps its position (and its
+    /// serialized index and hash).
+    NoPoints {
+        player: usize,
+    },
 }

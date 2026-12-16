@@ -37,7 +37,7 @@ fn every_new_ex_printing_has_complete_attack_and_ability_coverage() {
             );
         }
     }
-    assert_eq!(count, 50);
+    assert_eq!(count, 51);
 }
 fn id(s: &str) -> CardId {
     CardId::from_card_id(s).unwrap()

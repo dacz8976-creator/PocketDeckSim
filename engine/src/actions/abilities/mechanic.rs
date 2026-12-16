@@ -748,8 +748,8 @@ pub enum AbilityMechanic {
         count: usize,
         trainer_type: TrainerType,
     },
-    /// Team Rocket's Slowking ex - Evil Inspiration: an activated once-per-turn draw that may
-    /// require the holder to occupy the Active Spot.
+    /// Team Rocket's Slowking ex - Evil Inspiration, Pidgeot - Mach Draw: an activated
+    /// once-per-turn draw that may require the holder to occupy the Active Spot.
     DrawCardsOncePerTurn {
         amount: u8,
         require_active: bool,
@@ -770,6 +770,21 @@ pub enum AbilityMechanic {
     RandomEvolutionFromDeck {
         trigger: RandomEvolutionTrigger,
     },
+    /// Venomoth's Stinging Scales (C2 005, C2 118, P-C 014): "Once during your turn, you may use this
+    /// Ability. Do 10 damage to each of your opponent's Pokémon that has damage on it." Not offered
+    /// while no opposing Pokémon has damage on it.
+    DamageEachDamagedOpponentPokemon {
+        amount: u32,
+    },
+    /// Togekiss's Cheering Tailwind (C2 041, C2 093): "As long as this Pokémon is in play, attacks used
+    /// by your Basic Pokémon do +30 damage to your opponent's Active Pokémon." Each copy adds its own
+    /// 30. Passive, in `hooks::core::get_board_ability_damage_bonus`.
+    IncreaseDamageForBasicInPlay {
+        amount: u32,
+    },
+    /// Claydol's Seal in Clay (C2 056): "As long as this Pokémon is in play, each player can't attach
+    /// any Pokémon Tools from their hand." Passive, through `tools::tools_from_hand_sealed`.
+    NoToolsFromHand,
 }
 
 /// What sets off a [`AbilityMechanic::RandomEvolutionFromDeck`] ability.

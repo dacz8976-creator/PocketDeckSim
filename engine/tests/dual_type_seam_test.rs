@@ -42,9 +42,10 @@ const BULBASAUR_LEGACY_JSON: &str = concat!(
     r#""booster_pack":"Genetic Apex (A1)"}"#,
 );
 
-/// The catalog's dual-type printings (Dual Fusion, upstream #430 data) with their printed pair,
-/// primary first: Mega Greninja ex is Water/Darkness, Mega Mewtwo X ex is Psychic/Fighting.
-const DUAL_TYPE_PRINTINGS: [(&str, CardId, EnergyType, EnergyType); 7] = [
+/// The catalog's dual-type printings (Dual Fusion, upstream #430 data; Legend of the Silver Ocean,
+/// upstream #449 data) with their printed pair, primary first: Mega Greninja ex is Water/Darkness,
+/// Mega Mewtwo X ex is Psychic/Fighting, Mega Delphox ex is Fire/Psychic.
+const DUAL_TYPE_PRINTINGS: [(&str, CardId, EnergyType, EnergyType); 10] = [
     ("C1 042", CardId::C1042MegaGreninjaEx, EnergyType::Water, EnergyType::Darkness),
     ("C1 155", CardId::C1155MegaGreninjaEx, EnergyType::Water, EnergyType::Darkness),
     ("C1 173", CardId::C1173MegaGreninjaEx, EnergyType::Water, EnergyType::Darkness),
@@ -52,6 +53,9 @@ const DUAL_TYPE_PRINTINGS: [(&str, CardId, EnergyType, EnergyType); 7] = [
     ("C1 157", CardId::C1157MegaMewtwoXEx, EnergyType::Psychic, EnergyType::Fighting),
     ("C1 175", CardId::C1175MegaMewtwoXEx, EnergyType::Psychic, EnergyType::Fighting),
     ("C1 185", CardId::C1185MegaMewtwoXEx, EnergyType::Psychic, EnergyType::Fighting),
+    ("C2 014", CardId::C2014MegaDelphoxEx, EnergyType::Fire, EnergyType::Psychic),
+    ("C2 100", CardId::C2100MegaDelphoxEx, EnergyType::Fire, EnergyType::Psychic),
+    ("C2 109", CardId::C2109MegaDelphoxEx, EnergyType::Fire, EnergyType::Psychic),
 ];
 
 /// `card_id`'s printed id and printed pair, if it is one of [`DUAL_TYPE_PRINTINGS`].
@@ -493,7 +497,7 @@ fn printed_type_helpers_on_non_pokemon_cards() {
 /// Exactly the printings in [`DUAL_TYPE_PRINTINGS`] are dual-type, each with its printed pair.
 /// Every other Pokémon is single-type, so for it every membership helper equals the old `==`.
 #[test]
-fn only_the_dual_fusion_dual_printings_are_dual_type() {
+fn only_the_listed_dual_printings_are_dual_type() {
     let mut pokemon = 0;
     let mut dual = Vec::new();
     for card_id in CardId::iter() {
@@ -539,7 +543,7 @@ fn only_the_dual_fusion_dual_printings_are_dual_type() {
 /// [`DUAL_TYPE_PRINTINGS`] are dual-type in it, with their printed pair; every other Pokémon is
 /// single-type. (Integration tests run from `engine/`.)
 #[test]
-fn database_json_parses_with_exactly_the_dual_fusion_dual_printings() {
+fn database_json_parses_with_exactly_the_listed_dual_printings() {
     let text = std::fs::read_to_string("database.json").expect("database.json in engine/");
     let cards: Vec<Card> = serde_json::from_str(&text).expect("database.json should parse");
     let mut pokemon = 0;

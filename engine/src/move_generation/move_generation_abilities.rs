@@ -296,6 +296,14 @@ fn can_use_ability_by_mechanic(
         AbilityMechanic::ToolCapacity { .. } => false, // Passive attachment capacity
         AbilityMechanic::TimeRecall => false, // passive ability (consumed in attack generation)
         AbilityMechanic::RandomEvolutionFromDeck { .. } => false, // Passive ability
+        AbilityMechanic::DamageEachDamagedOpponentPokemon { .. } => {
+            !card.ability_used
+                && state
+                    .enumerate_in_play_pokemon(opponent)
+                    .any(|(_, pokemon)| pokemon.is_damaged())
+        }
+        AbilityMechanic::IncreaseDamageForBasicInPlay { .. } => false, // Passive ability
+        AbilityMechanic::NoToolsFromHand => false, // Passive ability (tools_from_hand_sealed)
     }
 }
 

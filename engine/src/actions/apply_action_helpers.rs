@@ -16,12 +16,13 @@ use crate::{
     card_ids::CardId,
     effects::{CardEffect, TurnEffect},
     hooks::{
-        attack_counterattack_damage, attack_hit_back_damage,
-        get_counterattack_damage, maybe_attach_energy_on_damaged,
+        ability_counterattack_damage, attack_counterattack_damage, attack_hit_back_damage,
+        get_counterattack_damage, giant_bomb_damage, maybe_attach_energy_on_damaged,
         maybe_shuffle_attacker_hand_card_on_damaged, modify_damage, on_attack_knockout,
-        on_end_turn, on_knockout, should_poison_attacker, DamageModifierContext,
+        on_end_turn, on_knockout, should_poison_attacker, DamageModifierContext, GIANT_BOMB_THRESHOLD,
     },
     models::{Card, PlayedCard, StatusCondition, TrainerType},
+    stadiums::is_sunken_temple_active,
     state::GameOutcome,
     tools::has_tool,
     State,
@@ -336,6 +337,7 @@ fn apply_pokemon_checkup(
     // sum finds its first coin), then one coin per Burn.
     let num_sleep_coins = checkup_targets.total_sleep_coins();
     debug_assert!(outcome.len() >= num_sleep_coins + checkup_targets.burned.len());
+    mutated_state.end_no_points_before_checkup();
 
     for player in [mutated_state.current_player, 1 - mutated_state.current_player] {
         for &(_, idx) in checkup_targets.poisoned.iter().filter(|(p, _)| *p == player) {
@@ -626,6 +628,13 @@ pub(crate) fn handle_damage_only(
                 // Wobbuffet's Reply Strongly: remember the Active Spot was damaged by an
                 // opponent's attack this turn.
                 target_pokemon.damaged_by_attack_while_active_this_turn = true;
+                // Giant Bomb answers with the other reactions, after the attack's own effects
+                // (`handle_attack_retaliation`).
+                if damage >= GIANT_BOMB_THRESHOLD
+                    && has_tool(target_pokemon, CardId::C2084GiantBomb)
+                {
+                    target_pokemon.add_effect(CardEffect::GiantBombSetOff, 0);
+                }
             }
             debug!(
                 "Dealt {} damage to opponent's {} Pokemon. Remaining HP: {}",
@@ -807,7 +816,8 @@ pub fn with_round2<R>(on: bool, f: impl FnOnce() -> R) -> R {
 /// the 20-damage Abilities (Rough Skin and the like; upstream #367/#418), then Poison Barb and Poison Point. Never the
 /// Attacking Pokémon's own new hit back (its text covers the opponent's next turn). Its Bouncy Body and Dark Pendant, the
 /// coin-flip Abilities and Guts are not run for a hit back yet (rules/09); nor does a Benched receiver's Protective Poncho
-/// stop the holder's Ability return damage (a gap from before). P2's off-switch turns all of this off: flat, no answer.
+/// stop the holder's Ability return damage (a gap from before). Giant Bomb is a Tool like Rocky Helmet: 80 flat, only for
+/// a hit of 120 or more, on either side. P2's off-switch turns all of this off: flat, no answer.
 pub(crate) fn handle_attack_retaliation(
     state: &mut State,
     attacking_ref: (usize, usize),
@@ -815,9 +825,20 @@ pub(crate) fn handle_attack_retaliation(
 ) {
     let (attacking_player, attacking_idx) = attacking_ref;
     for &(target_player, target_idx) in damaged_actives {
+        let bomb_set_off = state.in_play_pokemon[target_player][target_idx]
+            .as_mut()
+            .is_some_and(|target| target.remove_effect(&CardEffect::GiantBombSetOff));
         let Some(target) = state.in_play_pokemon[target_player][target_idx].as_ref() else { continue; };
         let attack_part = attack_counterattack_damage(target);
-        let flat_part = get_counterattack_damage(state, target) - attack_part;
+        let bomb_part = if bomb_set_off { giant_bomb_damage(target) } else { 0 };
+        // Sunken Temple stops an Ability's answer (Rough Skin) to an attacker that its attack has moved to
+        // the Bench, not a Tool's.
+        let prevented_part = if attacking_idx != 0 && is_sunken_temple_active(state) {
+            ability_counterattack_damage(state, target)
+        } else {
+            0
+        };
+        let flat_part = get_counterattack_damage(state, target) - attack_part - prevented_part + bomb_part;
         let should_poison = should_poison_attacker(state, target);
         let as_attack = return_weakness_on();
         let mut hit_back = if attack_part == 0 {
@@ -838,8 +859,10 @@ pub(crate) fn handle_attack_retaliation(
         // 20-damage Ability, not its own Counterattack, and its Poison Barb or Poison Point.
         let (answer, answer_poisons) = if as_attack && hit_back > 0 && attacking_idx == 0 {
             state.in_play_pokemon[attacking_player][0].as_ref().map_or((0, false), |receiver| {
+                let bomb_part =
+                    if hit_back >= GIANT_BOMB_THRESHOLD { giant_bomb_damage(receiver) } else { 0 };
                 (
-                    get_counterattack_damage(state, receiver) - attack_counterattack_damage(receiver),
+                    get_counterattack_damage(state, receiver) - attack_counterattack_damage(receiver) + bomb_part,
                     should_poison_attacker(state, receiver),
                 )
             })
@@ -997,14 +1020,17 @@ pub(crate) fn handle_knockouts_with_prior(
                 // Dusknoir "Fade into Darkness" / Glimmora "Shattering Crystal": the coin was already
                 // flipped at forecast time, and a heads branch tagged this Pokémon with
                 // DenyKnockoutPoints. The knockout itself still stands — only the score is denied.
+                // Goal-Saving Chop denies every point of a player for a turn the same way.
+                let points_blocked = state.cannot_get_points(ko_initiator);
                 let (points_denied, points_won) = {
                     let ko_pokemon = state.in_play_pokemon[ko_receiver][ko_pokemon_idx]
                         .as_ref()
                         .expect("Pokemon should be there if knocked out");
-                    let points_denied = ko_pokemon
-                        .get_effective_card_effects(state)
-                        .iter()
-                        .any(|effect| matches!(effect, CardEffect::DenyKnockoutPoints));
+                    let points_denied = points_blocked
+                        || ko_pokemon
+                            .get_effective_card_effects(state)
+                            .iter()
+                            .any(|effect| matches!(effect, CardEffect::DenyKnockoutPoints));
                     let points_won = if points_denied {
                         0
                     } else {
@@ -1022,7 +1048,9 @@ pub(crate) fn handle_knockouts_with_prior(
                     ko_initiator,
                     points_won,
                     state.points[ko_initiator],
-                    if points_denied {
+                    if points_blocked {
+                        " (Goal-Saving Chop: they can't get any points this turn)"
+                    } else if points_denied {
                         " (point-denial coin flip came up heads)"
                     } else {
                         ""
@@ -1321,11 +1349,27 @@ pub(crate) fn apply_common_action_prefix(state: &mut State, action: &Action) {
 /// Remove only publicly impossible Bench choices from an ordinary switch frame after every
 /// knockout wave has settled. The existing frame remains the eligibility upper bound: this does
 /// not add targets or reconsider card-specific switch restrictions.
+///
+/// The same for an offered "when you play this Pokémon" Ability (Sudden Duplication, Swift Shot) whose
+/// holder is gone: a Basic kept in play only by Starting Plains' +20 loses it when it evolves, so the
+/// evolution can be Knocked Out at once, with the offer already on the stack (upstream #442).
 fn prune_stale_bench_activate_choices(state: &mut State) {
     let in_play_pokemon = &state.in_play_pokemon;
-    state.move_generation_stack.retain_mut(|(_, choices)| {
+    state.move_generation_stack.retain_mut(|(actor, choices)| {
         if choices.is_empty() {
             return true;
+        }
+        let offered = choices.len();
+        choices.retain(|choice| match choice {
+            SimpleAction::UseAbility { in_play_idx } => {
+                in_play_pokemon[*actor][*in_play_idx].is_some()
+            }
+            _ => true,
+        });
+        if choices.len() < offered
+            && choices.iter().all(|choice| matches!(choice, SimpleAction::Noop))
+        {
+            return false; // only "no" is left to an offer that is gone
         }
 
         let mut target_player = None;

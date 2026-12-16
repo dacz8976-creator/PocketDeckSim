@@ -2605,6 +2605,11 @@ fn estimated_attack_damage_ex(
             energy_type,
             damage_per_energy,
         } => fixed + *damage_per_energy as f64 * count_attached(&|e| e == energy_type),
+        // Kingdra's Aqua Burst: the printed damage is the PER-ENERGY amount, not a base.
+        Mechanic::DamagePerSpecificEnergy {
+            energy_type,
+            damage_per_energy,
+        } => *damage_per_energy as f64 * count_attached(&|e| e == energy_type),
         Mechanic::ExtraDamagePerSpecificEnergyAllYours {
             energy_type,
             damage_per_energy,
@@ -3413,6 +3418,7 @@ fn deals_damage_without_printing_it(attack: &Attack) -> bool {
                     | Mechanic::HalveOpponentActiveRemainingHp
                     | Mechanic::InflictPoisonWithCustomCheckupDamage { .. }
                     | Mechanic::RandomDamageToOpponentPokemonPerSelfEnergy { .. }
+                    | Mechanic::SelfDiscardAllEnergyAndDelayedKnockOut
                     | Mechanic::SelfDiscardAllEnergyAndDelayedSpotKnockOut
                     | Mechanic::SelfDiscardEnergyThenDamageAnyOpponentPokemon { .. }
                     | Mechanic::SelfDiscardTypedEnergyAndDamageAllOpponent { .. }
@@ -3463,6 +3469,29 @@ mod soul_counter_tests {
             estimated_attack_damage(&attack, state.get_active(0), &state, 0),
             150.0
         );
+    }
+}
+
+#[cfg(test)]
+mod per_specific_energy_estimate_tests {
+    use super::*;
+    use crate::{card_ids::CardId, database::get_card_by_enum};
+
+    #[test]
+    fn aqua_burst_estimate_counts_only_water_energy_and_no_base() {
+        let attack = get_card_by_enum(CardId::C2019Kingdra).get_attacks()[0].clone();
+        let (water, fire) = (EnergyType::Water, EnergyType::Fire);
+        for (energy, damage) in [
+            (vec![], 0.0),
+            (vec![water], 30.0),
+            (vec![water, water, water, fire], 90.0),
+        ] {
+            let kingdra = PlayedCard::from_id(CardId::C2019Kingdra).with_energy(energy);
+            assert_eq!(
+                estimated_attack_damage(&attack, &kingdra, &State::default(), 0),
+                damage
+            );
+        }
     }
 }
 

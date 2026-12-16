@@ -16,7 +16,7 @@ use crate::{
     },
     models::{Card, EnergyType, TrainerCard, TrainerType},
     stadiums::is_stadium_effect_implemented,
-    tools::{enumerate_tool_choices, is_tool_effect_implemented},
+    tools::{enumerate_tool_choices, is_tool_effect_implemented, tools_from_hand_sealed},
     trainer_identity::canonical_trainer_id,
     State,
 };
@@ -321,6 +321,12 @@ pub fn trainer_move_generation_implementation(
             can_play_rising_star(state, trainer_card)
         }
         CardId::PC009GenomeConverterY => can_play_genome_converter_y(state, trainer_card),
+        CardId::C2083SilverFeather => can_play_silver_feather(state, trainer_card),
+        // rules/04 [DUSTIN]: a deck search is blocked only by an empty deck (upstream allows it).
+        CardId::C2085Canari => can_search_nonempty_deck(state, trainer_card),
+        CardId::C2086Grimsley | CardId::C2087YoungExpeditioner | CardId::PC023Alder => {
+            can_play_trainer(state, trainer_card)
+        }
         _ => None,
     }
 }
@@ -362,8 +368,12 @@ fn can_play_fossil(state: &State, trainer_card: &TrainerCard) -> Option<Vec<Simp
     }
 }
 
-/// Check if a Pokemon tool can be played (requires at least 1 pokemon in play without a tool)
+/// Check if a Pokemon tool can be played (requires at least 1 pokemon in play without a tool, and no
+/// Seal in Clay on either side)
 fn can_play_tool(state: &State, trainer_card: &TrainerCard) -> Option<Vec<SimpleAction>> {
+    if tools_from_hand_sealed(state) {
+        return cannot_play_trainer();
+    }
     let valid_targets = enumerate_tool_choices(trainer_card, state, state.current_player).len();
     if valid_targets > 0 {
         Some(vec![SimpleAction::Play {
@@ -881,6 +891,20 @@ fn can_play_flame_patch(state: &State, trainer_card: &TrainerCard) -> Option<Vec
     let has_fire_energy_in_discard = state.discard_energies[player].contains(&EnergyType::Fire);
 
     if active_is_fire && has_fire_energy_in_discard {
+        can_play_trainer(state, trainer_card)
+    } else {
+        cannot_play_trainer()
+    }
+}
+
+/// Check if Silver Feather can be played (requires an Active Lugia ex and a [W] Energy in the discard
+/// pile)
+fn can_play_silver_feather(state: &State, trainer_card: &TrainerCard) -> Option<Vec<SimpleAction>> {
+    let player = state.current_player;
+    let active_is_lugia_ex = state
+        .maybe_get_active(player)
+        .is_some_and(|active| active.get_name() == "Lugia ex");
+    if active_is_lugia_ex && state.discard_energies[player].contains(&EnergyType::Water) {
         can_play_trainer(state, trainer_card)
     } else {
         cannot_play_trainer()
