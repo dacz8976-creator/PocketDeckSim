@@ -99,6 +99,10 @@ static EVIOLITE_EFFECT: LazyLock<String> =
 /// your opponent's Active Pokémon." Resolved in `hooks::core` (`get_light_ball_damage_bonus`).
 static LIGHT_BALL_EFFECT: LazyLock<String> =
     LazyLock::new(|| tool_effect_text_from_card_id(CardId::C1124LightBall));
+/// Giant Bomb (C2 084): its answer to a hit of 120 or more is in `handle_attack_retaliation`
+/// (`hooks::giant_bomb_damage`), its discard in `hooks::core::on_end_turn`.
+static GIANT_BOMB_EFFECT: LazyLock<String> =
+    LazyLock::new(|| tool_effect_text_from_card_id(CardId::C2084GiantBomb));
 
 pub fn tool_effects_equal(trainer_card: &TrainerCard, reference_tool_id: CardId) -> bool {
     ensure_tool_trainer(trainer_card);
@@ -188,5 +192,6 @@ pub fn is_tool_effect_implemented(trainer_card: &TrainerCard) -> bool {
             || e == CLEAR_VEIL_EFFECT.as_str()
             || e == EVIOLITE_EFFECT.as_str()
             || e == LIGHT_BALL_EFFECT.as_str()
+            || e == GIANT_BOMB_EFFECT.as_str()
     )
 }

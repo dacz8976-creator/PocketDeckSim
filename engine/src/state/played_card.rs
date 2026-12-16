@@ -417,7 +417,15 @@ impl PlayedCard {
         self.sleep_coins_override = None;
         self.burned = false;
         self.confused = false;
-        self.effects.clear();
+        self.effects
+            .retain(|(effect, _)| matches!(effect, CardEffect::GiantBombSetOff));
+    }
+
+    /// Removes every copy of `effect`. Returns whether there was one.
+    pub(crate) fn remove_effect(&mut self, effect: &CardEffect) -> bool {
+        let before = self.effects.len();
+        self.effects.retain(|(stored, _)| stored != effect);
+        self.effects.len() < before
     }
 
     pub(crate) fn cure_status_conditions(&mut self) {

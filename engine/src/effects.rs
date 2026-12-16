@@ -137,8 +137,14 @@ pub enum CardEffect {
     /// your opponent's next turn, Knock Out the Defending Pokémon."). On the Pokémon, like
     /// `DelayedDamage` and unlike `TurnEffect::DelayedSpotDamage`, so leaving the Active Spot or evolving
     /// ends it. Resolved in `hooks::core::apply_delayed_knock_out`.
-    /// Kept last, so every earlier variant keeps its position (and its serialized index and hash).
     DelayedKnockOut,
+    /// Internal marker: one hit of an attack from the opponent's Pokémon did 120 or more damage to this
+    /// Pokémon while it was in the Active Spot with a Giant Bomb attached. Added where the damage lands
+    /// (`handle_damage_only`), read and removed by `handle_attack_retaliation` in the same attack, as
+    /// Rocky Helmet is. It stays when the attack itself moves the Pokémon to the Bench in between
+    /// (`PlayedCard::clear_status_and_effects`), since the hit has already landed.
+    /// Kept last, so every earlier variant keeps its position (and its serialized index and hash).
+    GiantBombSetOff,
 }
 
 /// `CardEffect` duration for effects that read "until this Pokémon leaves the Active Spot": they

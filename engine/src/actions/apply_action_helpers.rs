@@ -17,9 +17,9 @@ use crate::{
     effects::{CardEffect, TurnEffect},
     hooks::{
         attack_counterattack_damage, attack_hit_back_damage,
-        get_counterattack_damage, maybe_attach_energy_on_damaged,
+        get_counterattack_damage, giant_bomb_damage, maybe_attach_energy_on_damaged,
         maybe_shuffle_attacker_hand_card_on_damaged, modify_damage, on_attack_knockout,
-        on_end_turn, on_knockout, should_poison_attacker, DamageModifierContext,
+        on_end_turn, on_knockout, should_poison_attacker, DamageModifierContext, GIANT_BOMB_THRESHOLD,
     },
     models::{Card, PlayedCard, StatusCondition, TrainerType},
     state::GameOutcome,
@@ -617,6 +617,13 @@ pub(crate) fn handle_damage_only(
                 // Wobbuffet's Reply Strongly: remember the Active Spot was damaged by an
                 // opponent's attack this turn.
                 target_pokemon.damaged_by_attack_while_active_this_turn = true;
+                // Giant Bomb answers with the other reactions, after the attack's own effects
+                // (`handle_attack_retaliation`).
+                if damage >= GIANT_BOMB_THRESHOLD
+                    && has_tool(target_pokemon, CardId::C2084GiantBomb)
+                {
+                    target_pokemon.add_effect(CardEffect::GiantBombSetOff, 0);
+                }
             }
             debug!(
                 "Dealt {} damage to opponent's {} Pokemon. Remaining HP: {}",
@@ -798,7 +805,8 @@ pub fn with_round2<R>(on: bool, f: impl FnOnce() -> R) -> R {
 /// the 20-damage Abilities (Rough Skin and the like; upstream #367/#418), then Poison Barb and Poison Point. Never the
 /// Attacking Pokémon's own new hit back (its text covers the opponent's next turn). Its Bouncy Body and Dark Pendant, the
 /// coin-flip Abilities and Guts are not run for a hit back yet (rules/09); nor does a Benched receiver's Protective Poncho
-/// stop the holder's Ability return damage (a gap from before). P2's off-switch turns all of this off: flat, no answer.
+/// stop the holder's Ability return damage (a gap from before). Giant Bomb is a Tool like Rocky Helmet: 80 flat, only for
+/// a hit of 120 or more, on either side. P2's off-switch turns all of this off: flat, no answer.
 pub(crate) fn handle_attack_retaliation(
     state: &mut State,
     attacking_ref: (usize, usize),
@@ -806,9 +814,13 @@ pub(crate) fn handle_attack_retaliation(
 ) {
     let (attacking_player, attacking_idx) = attacking_ref;
     for &(target_player, target_idx) in damaged_actives {
+        let bomb_set_off = state.in_play_pokemon[target_player][target_idx]
+            .as_mut()
+            .is_some_and(|target| target.remove_effect(&CardEffect::GiantBombSetOff));
         let Some(target) = state.in_play_pokemon[target_player][target_idx].as_ref() else { continue; };
         let attack_part = attack_counterattack_damage(target);
-        let flat_part = get_counterattack_damage(state, target) - attack_part;
+        let bomb_part = if bomb_set_off { giant_bomb_damage(target) } else { 0 };
+        let flat_part = get_counterattack_damage(state, target) - attack_part + bomb_part;
         let should_poison = should_poison_attacker(state, target);
         let as_attack = return_weakness_on();
         let mut hit_back = if attack_part == 0 {
@@ -829,8 +841,10 @@ pub(crate) fn handle_attack_retaliation(
         // 20-damage Ability, not its own Counterattack, and its Poison Barb or Poison Point.
         let (answer, answer_poisons) = if as_attack && hit_back > 0 && attacking_idx == 0 {
             state.in_play_pokemon[attacking_player][0].as_ref().map_or((0, false), |receiver| {
+                let bomb_part =
+                    if hit_back >= GIANT_BOMB_THRESHOLD { giant_bomb_damage(receiver) } else { 0 };
                 (
-                    get_counterattack_damage(state, receiver) - attack_counterattack_damage(receiver),
+                    get_counterattack_damage(state, receiver) - attack_counterattack_damage(receiver) + bomb_part,
                     should_poison_attacker(state, receiver),
                 )
             })

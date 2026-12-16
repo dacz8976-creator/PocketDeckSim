@@ -123,6 +123,9 @@ pub fn implementation_limitations(card_id: CardId) -> &'static [&'static str] {
         CardId::C2052Machamp | CardId::C2095Machamp => &[
             "Open Pokémon TCG Pocket rule (to be filmed): whether Goal-Saving Chop also denies the points of a Knock Out at the Pokémon Checkup just before or just after the opponent's next turn (Poison, Burn). The engine gives those points, by the in-app Tips: \"Pokémon Checkup is not considered to be part of either player's turn\" (rules/03 §5). \"At the end of the turn\" effects are part of the turn, and their points are denied.",
         ],
+        CardId::C2084GiantBomb => &[
+            "Open Pokémon TCG Pocket rule (to be filmed): whether Giant Bomb's 80 damage comes when the hit of 120 or more Knocks Out its holder. The engine does it, as Rocky Helmet's 20 was seen to come from a Knocked Out holder (rules/02 §5), and counts the hit's full damage, not only the HP that was left.",
+        ],
         CardId::PC022Lechonk => &[
             "Open Pokémon TCG Pocket rule (to be filmed): Follow the Scent's heads with 10 cards already in hand. The engine leaves the card in the discard pile, by analogy with a draw past 10 cards and the in-game message \"Hand full; unable to return card\" (rules/01, rules/05 #9); upstream puts an 11th card into the hand.",
         ],

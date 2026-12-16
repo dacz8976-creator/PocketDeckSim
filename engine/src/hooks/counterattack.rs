@@ -41,6 +41,16 @@ pub(crate) fn attack_counterattack_damage(card: &PlayedCard) -> u32 {
         .sum::<u32>()
 }
 
+/// Giant Bomb (C2 084): "If the Pokémon this card is attached to is in the Active Spot and takes 120 or
+/// more damage from an attack from your opponent's Pokémon, do 80 damage to the Attacking Pokémon."
+pub(crate) const GIANT_BOMB_THRESHOLD: u32 = 120;
+
+/// What `holder`'s Giant Bombs do once a hit has set them off: 80 each. Kept apart from
+/// `get_counterattack_damage`, which answers every hit.
+pub(crate) fn giant_bomb_damage(holder: &PlayedCard) -> u32 {
+    80 * tool_count(holder, CardId::C2084GiantBomb)
+}
+
 /// Jellicent's Bouncy Body: "If this Pokémon is in the Active Spot and is damaged by an attack from
 /// your opponent's Pokémon, take a [W] Energy from your Energy Zone and attach it to 1 of your
 /// Benched Pokémon."

@@ -524,21 +524,23 @@ pub(crate) fn on_end_turn(player_ending_turn: usize, state: &mut State) {
         );
     }
 
-    // Discard Metal Core Barrier from the opponent's Pokémon at the end of this player's turn.
+    // Discard Metal Core Barrier and Giant Bomb from the opponent's Pokémon at the end of this player's turn.
     // ("discard it at the end of your opponent's turn" — the tool owner is the other player)
     let tool_owner = (player_ending_turn + 1) % 2;
-    let barrier_indices: Vec<usize> = state.in_play_pokemon[tool_owner]
-        .iter()
-        .enumerate()
-        .filter(|(_, slot)| {
-            slot.as_ref()
-                .is_some_and(|p| has_tool(p, CardId::B2148MetalCoreBarrier))
-        })
-        .map(|(i, _)| i)
-        .collect();
-    for idx in barrier_indices {
-        debug!("Metal Core Barrier: Discarding at end of opponent's turn");
-        while state.discard_one_matching_tool(tool_owner, idx, CardId::B2148MetalCoreBarrier) {}
+    for (tool_id, name) in [
+        (CardId::B2148MetalCoreBarrier, "Metal Core Barrier"),
+        (CardId::C2084GiantBomb, "Giant Bomb"),
+    ] {
+        let holder_indices: Vec<usize> = state.in_play_pokemon[tool_owner]
+            .iter()
+            .enumerate()
+            .filter(|(_, slot)| slot.as_ref().is_some_and(|p| has_tool(p, tool_id)))
+            .map(|(i, _)| i)
+            .collect();
+        for idx in holder_indices {
+            debug!("{name}: Discarding at end of opponent's turn");
+            while state.discard_one_matching_tool(tool_owner, idx, tool_id) {}
+        }
     }
 
     // Check for Zeraora's Thunderclap Flash ability (on first turn only)
