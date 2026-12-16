@@ -1243,4 +1243,7 @@ pub enum Mechanic {
     /// pile into your hand." Any kind of card. With 10 cards in hand it stays in the discard pile, as a
     /// draw past 10 does (open rule, `card_validation.rs`).
     CoinFlipRandomCardFromDiscardToHand,
+    /// Machamp's Goal-Saving Chop (C2 052, C2 095): the printed damage, then "During your opponent's
+    /// next turn, they can't get any points." (`TurnEffect::NoPoints`).
+    OpponentCantGetPointsNextTurn,
 }

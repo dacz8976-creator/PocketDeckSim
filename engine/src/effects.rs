@@ -252,4 +252,11 @@ pub enum TurnEffect {
     /// their Pokémon" (Malamar's Evolution Jammer). Like the other `No*Cards` lock effects, this is
     /// un-scoped and relies on being added for the opponent's turn only.
     NoEvolutionFromHand,
+    /// "During your opponent's next turn, they can't get any points" (Machamp's Goal-Saving Chop).
+    /// `player` is the opponent who can't, and only while it is their own turn: see
+    /// `State::cannot_get_points`. Kept last, so every earlier variant keeps its position (and its
+    /// serialized index and hash).
+    NoPoints {
+        player: usize,
+    },
 }

@@ -1198,6 +1198,26 @@ impl State {
             .unwrap_or_default()
     }
 
+    /// Whether `player` can't get any points now: Machamp's Goal-Saving Chop during `player`'s own turn.
+    /// A Knock Out still happens, and the other player's points are not affected. The turn that added
+    /// the effect carries it too (`add_turn_effect`), which the turn check leaves out.
+    pub(crate) fn cannot_get_points(&self, player: usize) -> bool {
+        self.current_player == player
+            && self
+                .turn_effects
+                .get(&self.turn_count)
+                .is_some_and(|effects| effects.contains(&TurnEffect::NoPoints { player }))
+    }
+
+    /// "Pokémon Checkup is not considered to be part of either player's turn" (rules/03 section 5), so
+    /// Goal-Saving Chop ends when the Checkup starts, while `current_player` is still the player whose
+    /// turn it was. Removing it here also covers a Knock Out that pauses for Glimmora's coin.
+    pub(crate) fn end_no_points_before_checkup(&mut self) {
+        if let Some(effects) = self.turn_effects.get_mut(&self.turn_count) {
+            effects.retain(|effect| !matches!(effect, TurnEffect::NoPoints { .. }));
+        }
+    }
+
     pub fn enumerate_in_play_pokemon(
         &self,
         player: usize,

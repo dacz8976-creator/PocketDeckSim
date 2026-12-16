@@ -19,6 +19,7 @@ use EnergyType::{Colorless, Darkness, Fighting, Fire, Grass, Lightning, Metal, P
 mod claydol;
 mod kingdra_and_raichu;
 mod lechonk;
+mod machamp;
 mod pidgeot;
 mod reused_mechanics;
 mod sinistea_and_polteageist;

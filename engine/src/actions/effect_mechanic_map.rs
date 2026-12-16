@@ -4025,5 +4025,11 @@ pub static EFFECT_MECHANIC_MAP: LazyLock<HashMap<&'static str, Mechanic>> = Lazy
         Mechanic::CoinFlipRandomCardFromDiscardToHand,
     );
 
+    // Machamp (C2 052 / 095) - Goal-Saving Chop (RulesUnverified: the Checkups, `card_validation.rs`)
+    map.insert(
+        "During your opponent's next turn, they can't get any points.",
+        Mechanic::OpponentCantGetPointsNextTurn,
+    );
+
     map
 });

@@ -326,6 +326,7 @@ fn apply_pokemon_checkup(
     // sum finds its first coin), then one coin per Burn.
     let num_sleep_coins = checkup_targets.total_sleep_coins();
     debug_assert!(outcome.len() >= num_sleep_coins + checkup_targets.burned.len());
+    mutated_state.end_no_points_before_checkup();
 
     for player in [mutated_state.current_player, 1 - mutated_state.current_player] {
         for &(_, idx) in checkup_targets.poisoned.iter().filter(|(p, _)| *p == player) {
@@ -987,14 +988,16 @@ pub(crate) fn handle_knockouts_with_prior(
                 // Dusknoir "Fade into Darkness" / Glimmora "Shattering Crystal": the coin was already
                 // flipped at forecast time, and a heads branch tagged this Pokémon with
                 // DenyKnockoutPoints. The knockout itself still stands — only the score is denied.
+                // Goal-Saving Chop denies every point of a player for a turn the same way.
                 let (points_denied, points_won) = {
                     let ko_pokemon = state.in_play_pokemon[ko_receiver][ko_pokemon_idx]
                         .as_ref()
                         .expect("Pokemon should be there if knocked out");
-                    let points_denied = ko_pokemon
-                        .get_effective_card_effects(state)
-                        .iter()
-                        .any(|effect| matches!(effect, CardEffect::DenyKnockoutPoints));
+                    let points_denied = state.cannot_get_points(ko_initiator)
+                        || ko_pokemon
+                            .get_effective_card_effects(state)
+                            .iter()
+                            .any(|effect| matches!(effect, CardEffect::DenyKnockoutPoints));
                     let points_won = if points_denied {
                         0
                     } else {
@@ -1013,7 +1016,7 @@ pub(crate) fn handle_knockouts_with_prior(
                     points_won,
                     state.points[ko_initiator],
                     if points_denied {
-                        " (point-denial coin flip came up heads)"
+                        " (points denied: a coin flip or Goal-Saving Chop)"
                     } else {
                         ""
                     }

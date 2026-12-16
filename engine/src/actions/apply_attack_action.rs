@@ -1798,6 +1798,9 @@ fn forecast_effect_attack_by_mechanic(
         Mechanic::SelfDiscardAllEnergyAndDelayedSpotKnockOut => {
             self_discard_all_energy_and_delayed_spot_knock_out()
         }
+        Mechanic::OpponentCantGetPointsNextTurn => {
+            opponent_cant_get_points_next_turn(attack.fixed_damage)
+        }
         Mechanic::MoveEnergyFreelyAmongYourPokemon => {
             move_energy_freely_among_your_pokemon(attack.fixed_damage)
         }
@@ -4028,6 +4031,15 @@ fn damage_and_turn_effect_attack(
     let effect_clone = effect.clone();
     active_damage_effect_doutcome(damage, move |_, state, _| {
         state.add_turn_effect(effect_clone.clone(), effect_duration);
+    })
+}
+
+/// Machamp's Goal-Saving Chop: an effect on the player, not on a Pokémon, so nothing on the Defending
+/// Pokémon prevents it.
+fn opponent_cant_get_points_next_turn(damage: u32) -> AttackOutcomes {
+    active_damage_effect_doutcome(damage, |_, state, action| {
+        let player = (action.actor + 1) % 2;
+        state.add_turn_effect(TurnEffect::NoPoints { player }, 1);
     })
 }
 
