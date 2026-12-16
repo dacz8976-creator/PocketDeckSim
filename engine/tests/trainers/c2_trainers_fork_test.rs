@@ -254,10 +254,7 @@ fn canari_is_blocked_only_by_an_empty_deck() {
             state.hands[0] = cards(&[CANARI]);
             state.decks[0].cards = deck;
         });
-        assert_eq!(
-            offered(&game.get_state_clone(), &play_of(CANARI)),
-            playable
-        );
+        assert_eq!(offered(&game.get_state_clone(), &play_of(CANARI)), playable);
     }
 }
 
@@ -319,11 +316,7 @@ fn grimsley_is_one_coin_in_the_forecast() {
 #[test]
 fn will_makes_grimsleys_coin_heads_in_play_and_in_the_forecast() {
     for seed in 0..20 {
-        let mut game = grimsley_game(
-            seed,
-            CardId::A1001Bulbasaur,
-            &[CardId::A4156Will, GRIMSLEY],
-        );
+        let mut game = grimsley_game(seed, CardId::A1001Bulbasaur, &[CardId::A4156Will, GRIMSLEY]);
         act(&mut game, play_of(CardId::A4156Will));
         allow_another_supporter(&mut game);
         for (probability, next) in forecast(&game.get_state_clone(), &play_of(GRIMSLEY)) {
@@ -415,10 +408,7 @@ fn giant_bomb_goes_off_after_the_attack_has_moved_its_holder_to_the_bench() {
 /// each Tool does its own damage.
 #[test]
 fn each_tool_of_one_holder_answers_the_hit() {
-    for (tools, damage) in [
-        ([BOMB, CardId::A2148RockyHelmet], 100),
-        ([BOMB, BOMB], 160),
-    ] {
+    for (tools, damage) in [([BOMB, CardId::A2148RockyHelmet], 100), ([BOMB, BOMB], 160)] {
         let holder = mon(CardId::B4115Revavroom).with_tools(cards(&tools));
         let mut game = game_of(0, vec![machamp()], vec![holder, bulbasaur()]);
         attack(&mut game, 0, MACHAMP);
@@ -471,12 +461,9 @@ fn giant_bomb_on_the_attacker_answers_a_hit_back_of_120() {
 #[test]
 fn giant_bomb_shows_in_the_forecast() {
     let game = game_of(0, vec![machamp()], vec![with_tool(wailord(), BOMB)]);
-    let observed = PlayerObservation::from_state(
-        &game.get_state_clone(),
-        0,
-        &RevealedKnowledge::default(),
-    )
-    .search_state(&mut StdRng::seed_from_u64(9));
+    let observed =
+        PlayerObservation::from_state(&game.get_state_clone(), 0, &RevealedKnowledge::default())
+            .search_state(&mut StdRng::seed_from_u64(9));
     for (_, next) in forecast(&observed, &action_of(0, attack_action(MACHAMP, 0))) {
         assert_eq!(next.get_active(0).get_remaining_hp(), 180 - 80);
     }
@@ -496,7 +483,10 @@ fn sunken_temple_stops_the_answer_of_an_ability_or_an_attack_to_a_benched_attack
     for (temple, ability, hit_back, tool) in [(false, 20, 30, 20), (true, 0, 0, 20)] {
         let defenders = [
             (mon(CardId::A1a056Druddigon), ability),
-            (mon(CardId::A3b048Togedemaru).with_energy(vec![Metal; 2]), hit_back),
+            (
+                mon(CardId::A3b048Togedemaru).with_energy(vec![Metal; 2]),
+                hit_back,
+            ),
             (with_tool(wailord(), CardId::A2148RockyHelmet), tool),
             (
                 with_tool(mon(CardId::A1a056Druddigon), CardId::A2148RockyHelmet),

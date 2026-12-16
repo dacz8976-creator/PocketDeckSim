@@ -130,13 +130,8 @@ fn an_evolution_that_is_knocked_out_at_once_offers_no_ability() {
         let slot = usize::from(benched);
         let mut board = vec![mon(CardId::A1001Bulbasaur); 2];
         board[slot] = froakie;
-        let mut game = get_initialized_game_with_board(
-            0,
-            0,
-            3,
-            board,
-            vec![mon(CardId::A1001Bulbasaur)],
-        );
+        let mut game =
+            get_initialized_game_with_board(0, 0, 3, board, vec![mon(CardId::A1001Bulbasaur)]);
         play(&mut game, CardId::B2154StartingPlains);
         let mut state = game.get_state_clone();
         let frogadier = get_card_by_enum(CardId::C1041Frogadier);
