@@ -143,8 +143,12 @@ pub enum CardEffect {
     /// (`handle_damage_only`), read and removed by `handle_attack_retaliation` in the same attack, as
     /// Rocky Helmet is. It stays when the attack itself moves the Pokémon to the Bench in between
     /// (`PlayedCard::clear_status_and_effects`), since the hit has already landed.
-    /// Kept last, so every earlier variant keeps its position (and its serialized index and hash).
     GiantBombSetOff,
+    /// Prevent all damage done to this Pokémon by attacks (Chansey's Scrunch, Nosepass's Iron Defense).
+    /// Damage only, unlike `PreventAllDamageAndEffects`: Special Conditions and the other effects of attacks
+    /// still apply (rules/02 section 4).
+    /// Kept last, so every earlier variant keeps its position (and its serialized index and hash).
+    PreventAllDamageFromAttacks,
 }
 
 /// `CardEffect` duration for effects that read "until this Pokémon leaves the Active Spot": they

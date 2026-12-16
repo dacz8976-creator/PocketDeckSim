@@ -452,7 +452,8 @@ fn projected_free_opponent_turn(
 enum CertifiedAttackKind {
     FixedDamage,
     TypedSelfDiscard(Vec<EnergyType>),
-    HitAndHide,
+    /// Heads: the attacker's own protection for the opponent's next turn.
+    HitAndHide(CardEffect),
     SelfCounterattack { amount: u32 },
 }
 
@@ -466,10 +467,12 @@ fn certified_attack_kind(attack: &Attack) -> Result<CertifiedAttackKind, Unsuppo
         }
         Some(Mechanic::DamageAndCardEffect {
             opponent: false,
-            effect: CardEffect::PreventAllDamageAndEffects,
+            effect:
+                effect @ (CardEffect::PreventAllDamageAndEffects
+                | CardEffect::PreventAllDamageFromAttacks),
             duration: 1,
             coin_flip: true,
-        }) => Ok(CertifiedAttackKind::HitAndHide),
+        }) => Ok(CertifiedAttackKind::HitAndHide(effect.clone())),
         Some(Mechanic::DamageAndCardEffect {
             opponent: false,
             effect: CardEffect::Counterattack { amount },
@@ -494,14 +497,14 @@ fn certified_attack_successors(
             1.0,
             resolve_certified_attack(state, action, Some(&energies), None),
         )],
-        CertifiedAttackKind::HitAndHide => vec![
+        CertifiedAttackKind::HitAndHide(protection) => vec![
             (
                 0.5,
                 resolve_certified_attack(
                     state,
                     action,
                     None,
-                    Some(CardEffect::PreventAllDamageAndEffects),
+                    Some(protection),
                 ),
             ),
             (0.5, resolve_certified_attack(state, action, None, None)),
@@ -632,7 +635,12 @@ fn common_board_hooks_admitted(state: &State) -> Result<(), UnsupportedReason> {
             if pokemon
                 .get_active_effects()
                 .iter()
-                .any(|effect| !matches!(effect, CardEffect::PreventAllDamageAndEffects))
+                .any(|effect| {
+                    !matches!(
+                        effect,
+                        CardEffect::PreventAllDamageAndEffects | CardEffect::PreventAllDamageFromAttacks
+                    )
+                })
             {
                 return Err(UnsupportedReason::UnsupportedHook);
             }

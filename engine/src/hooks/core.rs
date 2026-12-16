@@ -1886,7 +1886,7 @@ pub(crate) enum DefenderHit {
 ///
 /// Left out, because they don't last or aren't the defender's: effects stored on the defender by attacks
 /// (`ReducedDamage`, `ReducedDamageFromEx`, `NoWeakness`, `PreventDamageFromBasic`, `PreventAllDamageAndEffects`,
-/// `PreventDamageIfLessOrEqual`, a stored `ReduceDamageFromAttacks`); Metal Core Barrier (it discards itself at the
+/// `PreventAllDamageFromAttacks`, `PreventDamageIfLessOrEqual`, a stored `ReduceDamageFromAttacks`); Metal Core Barrier (it discards itself at the
 /// end of the opponent's turn); turn effects; vulnerability; the attacker's bonuses and carried reductions; and
 /// Guts (`CoinFlipToSurviveKnockOut`, which saves a knockout rather than cutting damage). Abilities are read through
 /// the engine's suppression-aware lookup.
@@ -2165,7 +2165,7 @@ pub(crate) fn modify_damage(
         return 0;
     }
 
-    // The three protections below cover damage "by attacks" only, as Safeguard and Shell Shield above do: an
+    // The four protections below cover damage "by attacks" only, as Safeguard and Shell Shield above do: an
     // Ability's damage (Bad Dreams) goes through them (rules/09, laptop's Altaria card check).
     // Check for PreventAllDamageAndEffects (Shinx's Hide)
     if is_from_active_attack
@@ -2174,6 +2174,16 @@ pub(crate) fn modify_damage(
             .any(|effect| matches!(effect, CardEffect::PreventAllDamageAndEffects))
     {
         debug!("PreventAllDamageAndEffects: Preventing all damage and effects");
+        return 0;
+    }
+
+    // Check for PreventAllDamageFromAttacks (Chansey's Scrunch)
+    if is_from_active_attack
+        && target_effects
+            .iter()
+            .any(|effect| matches!(effect, CardEffect::PreventAllDamageFromAttacks))
+    {
+        debug!("PreventAllDamageFromAttacks: Preventing all damage");
         return 0;
     }
 

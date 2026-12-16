@@ -1063,7 +1063,7 @@ pub static EFFECT_MECHANIC_MAP: LazyLock<HashMap<&'static str, Mechanic>> = Lazy
         "Flip a coin. If heads, during your opponent's next turn, prevent all damage done to this Pokémon by attacks.",
         Mechanic::DamageAndCardEffect {
             opponent: false,
-            effect: CardEffect::PreventAllDamageAndEffects,
+            effect: CardEffect::PreventAllDamageFromAttacks,
             duration: 1,
             coin_flip: true,
         },

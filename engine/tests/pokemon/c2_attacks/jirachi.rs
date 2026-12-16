@@ -225,3 +225,48 @@ fn the_mark_is_seen_by_the_bots_and_kept_in_saved_states() {
         }
     }
 }
+
+/// Scrunch and Iron Defense: "prevent all damage done to this Pokémon by attacks." Only damage, so an
+/// attack's other effects still apply (rules/02 section 4): Doom Desire's mark and Skrelp's Poison land.
+/// Dive prevents "all damage from—and effects of—attacks", and stops both.
+#[test]
+fn only_a_protection_from_effects_stops_the_mark() {
+    for (id, cost, stops_effects) in [
+        (CardId::A4131Chansey, vec![Colorless; 2], false),
+        (CardId::PA045Nosepass, vec![Colorless; 2], false),
+        (CardId::C2057Relicanth, vec![Fighting; 3], true),
+    ] {
+        // Player 1's `id` uses the attack with heads, and it is player 0's turn again.
+        let protected = |attacker: PlayedCard| {
+            let theirs = vec![ready(id, &cost), bulbasaur()];
+            // A Giant Cape, so that the attacker lives through Dive.
+            let cape = get_card_by_enum(CardId::A2147GiantCape);
+            let mut game = game_of(0, vec![attacker.with_tool(cape), snorlax()], theirs);
+            edit(&mut game, |state| {
+                state.hands[1] = cards(&[CardId::A4156Will])
+            });
+            end_turn(&mut game, 0);
+            let trainer_card = trainer_from_id(CardId::A4156Will);
+            act(&mut game, action_of(1, SimpleAction::Play { trainer_card }));
+            attack_back(&mut game, id);
+            end_turn(&mut game, 1);
+            game
+        };
+        let mut game = protected(ready(JIRACHI, &[Metal, Fire]));
+        attack(&mut game, JIRACHI);
+        end_turn(&mut game, 0);
+        end_turn(&mut game, 1);
+        let points = u8::from(!stops_effects);
+        assert_eq!(game.get_state_clone().points, [points, 0], "{id:?}");
+
+        let mut game = protected(ready(CardId::C2067Skrelp, &[Darkness]));
+        attack(&mut game, CardId::C2067Skrelp);
+        let state = game.get_state_clone();
+        assert_eq!(state.get_active(1).is_poisoned(), !stops_effects, "{id:?}");
+
+        let mut game = protected(ready(CardId::A1001Bulbasaur, &[Grass, Grass]));
+        let before = hp(&game, 1, 0);
+        attack(&mut game, CardId::A1001Bulbasaur);
+        assert_eq!(hp(&game, 1, 0), before, "{id:?}: no damage");
+    }
+}
