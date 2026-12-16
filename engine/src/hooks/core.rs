@@ -497,19 +497,19 @@ pub(crate) fn on_end_turn(player_ending_turn: usize, state: &mut State) {
     {
         // The effect targets a SPOT, so a Pokémon that moved out of it is not hit and an empty
         // spot resolves to nothing.
-        let Some(occupant) = state.in_play_pokemon[target_player][target_in_play_idx].as_ref()
+        let Some(occupant) = state.in_play_pokemon[target_player][target_in_play_idx].as_mut()
         else {
             continue;
         };
 
-        // Armaldo's Abyssal Drop knocks the occupant out rather than dealing a printed number, so
-        // the damage is its remaining HP at trigger time — a bigger Pokémon standing in the spot
-        // does not survive it.
-        let amount = if knock_out {
-            occupant.get_remaining_hp()
-        } else {
-            amount
-        };
+        // Armaldo's Abyssal Drop Knocks the occupant Out rather than dealing a printed number. That is
+        // no damage, so what prevents damage on the Bench (Protective Poncho) doesn't stop it.
+        if knock_out {
+            debug!("Delayed spot Knock Out: player {target_player} slot {target_in_play_idx}");
+            occupant.set_remaining_hp(0);
+            crate::actions::handle_knockouts(state, (source_player, 0), false);
+            continue;
+        }
 
         debug!(
             "Delayed spot damage: Applying {} damage to player {} slot {} (ko={})",
