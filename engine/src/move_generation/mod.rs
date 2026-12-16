@@ -31,10 +31,10 @@ pub fn generate_possible_actions(state: &State) -> (usize, Vec<Action>) {
     let in_initial_setup_phase = state.turn_count == 0;
     if in_initial_setup_phase {
         let possible_actions = generate_initial_setup_actions(state)
-            .iter()
+            .into_iter()
             .map(|action| Action {
                 actor: state.current_player,
-                action: action.clone(),
+                action,
                 is_stack: false,
             })
             .collect();
@@ -67,7 +67,8 @@ pub fn generate_possible_actions(state: &State) -> (usize, Vec<Action>) {
 
     // Free play actions. User can always end turn.
     let current_player = state.current_player;
-    let mut actions = vec![SimpleAction::EndTurn];
+    let mut actions = Vec::with_capacity(16);
+    actions.push(SimpleAction::EndTurn);
 
     // Hand actions (Play Support Cards, Trainer, or Place Pokemons in mat)
     let hand_actions = generate_hand_actions(state);
@@ -128,10 +129,10 @@ pub fn generate_possible_actions(state: &State) -> (usize, Vec<Action>) {
     }
 
     let possible_actions = actions
-        .iter()
+        .into_iter()
         .map(|action| Action {
             actor: current_player,
-            action: action.clone(),
+            action,
             is_stack: false,
         })
         .collect();
@@ -264,7 +265,7 @@ pub(crate) fn can_evolve_at_position(state: &State, player: usize, position: usi
 /// plays a Pokémon from hand onto one in play.
 pub(crate) fn is_evolution_from_hand_blocked(state: &State) -> bool {
     state
-        .get_current_turn_effects()
+        .current_turn_effects()
         .iter()
         .any(|effect| matches!(effect, TurnEffect::NoEvolutionFromHand))
 }

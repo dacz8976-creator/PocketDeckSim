@@ -151,7 +151,7 @@ impl Debug for ValueFunctionPlayer {
 #[cfg(test)]
 mod victory_star_observation_tests {
     use super::*;
-    use crate::{actions::SimpleAction, models::Attack, state::PendingAttackCoinChoice};
+    use crate::{actions::SimpleAction, models::AttackData, state::PendingAttackCoinChoice};
     use rand::SeedableRng;
 
     #[test]
@@ -159,12 +159,12 @@ mod victory_star_observation_tests {
         let mut state = State::default();
         state.pending_attack_coin_choice = Some(PendingAttackCoinChoice {
             actor: 0,
-            attack: Attack {
+            attack: AttackData {
                 energy_required: Vec::new(),
                 title: "Coin Attack".into(),
                 fixed_damage: 0,
                 effect: Some("Flip a coin.".into()),
-            },
+            }.into(),
             original_is_stack: false,
             flips: vec![false],
             victory_star_in_play_idx: 1,

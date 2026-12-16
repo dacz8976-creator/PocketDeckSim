@@ -18,7 +18,7 @@ fn grovyle_over_treecko(energy: Vec<EnergyType>) -> PlayedCard {
 fn offered_attack_titles(game: &deckgym::Game<'_>) -> Vec<String> {
     offered_attacks(game)
         .into_iter()
-        .map(|attack| attack.title)
+        .map(|attack| attack.title.clone())
         .collect()
 }
 

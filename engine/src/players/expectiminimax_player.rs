@@ -87,6 +87,18 @@ pub struct SearchFlags {
     /// always". A bot that charges every one of its own lines with the opponent's best attack
     /// will not race — it will retreat, which is what §42 measured `x3` doing.
     pub soft_opponent: bool,
+    /// Keep of each node only what its parent reads (the value and the win distance). The whole
+    /// tree exists for `write_debug_trees`; a search that won't draw it needn't hold or copy it.
+    pub light_nodes: bool,
+}
+
+/// The action a node records: the action itself only if the tree will be drawn.
+fn node_action(action: &Action, flags: SearchFlags) -> Action {
+    if flags.light_nodes {
+        Action { actor: action.actor, action: SimpleAction::Noop, is_stack: action.is_stack }
+    } else {
+        action.clone()
+    }
 }
 
 pub struct ExpectiMiniMaxPlayer {
@@ -141,6 +153,7 @@ impl ExpectiMiniMaxPlayer {
         SearchFlags {
             consistent_horizon: self.consistent_horizon,
             soft_opponent: self.soft_opponent,
+            light_nodes: !self.write_debug_trees,
         }
     }
 }
@@ -435,8 +448,11 @@ fn expected_value_function_with_public_reply(
     value_function: &ValueFunction,
     public_reply_provenance: PublicReplyProvenance,
 ) -> (f64, DebugActionNode) {
-    let indent = "\t".repeat(10 - depth.min(10));
-    trace!("{indent}E({myself}) depth left: {depth} action: {action:?}");
+    // `trace!` alone would still build the indent at every node of every search.
+    let trace_on = log::log_enabled!(log::Level::Trace);
+    if trace_on {
+        trace!("{}E({myself}) depth left: {depth} action: {action:?}", "\t".repeat(10 - depth.min(10)));
+    }
 
     if let Some(reason) = crate::observation::hidden_continuation_reason(state, action) {
         crate::observation::record_unpriced(action, reason);
@@ -471,19 +487,33 @@ fn expected_value_function_with_public_reply(
             );
         }
     };
-    let (probabilities, mutations) = forecast.into_branches();
-    let mut outcomes: Vec<State> = vec![];
-    for mutation in mutations {
-        let mut state_copy = state.clone();
-        mutation(rng, &mut state_copy, action);
-        outcomes.push(state_copy);
-    }
+    let (probabilities, mut mutations) = forecast.into_branches();
+    // Every branch's mutation runs before the first recursion, for the random stream's sake. One
+    // branch, the usual case, needs no list of states.
+    let only_outcome: State;
+    let all_outcomes: Vec<State>;
+    let outcomes: &[State] = if mutations.len() == 1 {
+        let mutation = mutations.pop().expect("one branch");
+        let mut outcome = state.clone();
+        mutation(rng, &mut outcome, action);
+        only_outcome = outcome;
+        std::slice::from_ref(&only_outcome)
+    } else {
+        let mut outcomes = Vec::with_capacity(mutations.len());
+        for mutation in mutations {
+            outcomes.push(state.clone());
+            let state_copy = outcomes.last_mut().expect("just pushed");
+            mutation(rng, state_copy, action);
+        }
+        all_outcomes = outcomes;
+        &all_outcomes
+    };
 
     // Mantain node
-    let mut scores = vec![];
+    let mut scores = Vec::with_capacity(outcomes.len());
     let mut action_node = DebugActionNode {
-        action: action.clone(),
-        children: vec![],
+        action: node_action(action, flags),
+        children: Vec::with_capacity(outcomes.len()),
         value: 0.0,
         unpriced_reason: None,
         win_distance: None,
@@ -513,7 +543,12 @@ fn expected_value_function_with_public_reply(
 
     action_node.value = score;
     action_node.win_distance = chance_win_distance(&action_node.children);
-    trace!("{indent}E({myself}) action: {action:?} score: {score}");
+    if flags.light_nodes {
+        action_node.children = Vec::new();
+    }
+    if trace_on {
+        trace!("{}E({myself}) action: {action:?} score: {score}", "\t".repeat(10 - depth.min(10)));
+    }
     (score, action_node)
 }
 
@@ -941,7 +976,7 @@ fn expectiminimax_with_public_reply(
     if actor == myself {
         // We are in maximing mode.
         let mut scores: Vec<f64> = Vec::with_capacity(actions.len());
-        let mut children = vec![];
+        let mut children = Vec::with_capacity(actions.len());
         for action in actions.iter() {
             let (score, action_node) = expected_value_function_with_public_reply(
                 rng,
@@ -962,7 +997,7 @@ fn expectiminimax_with_public_reply(
         let state_node = DebugStateNode {
             acting_player: actor,
             win_distance: choice_win_distance(&children, best_score, actor, myself),
-            children,
+            children: if flags.light_nodes { Vec::new() } else { children },
             proba: 0.0, // this will get set by parent
             value: best_score,
         };
@@ -1170,7 +1205,7 @@ mod public_information_filter_tests {
     use super::*;
     use crate::card_ids::CardId;
     use crate::database::get_card_by_enum;
-    use crate::models::{Attack, Card, EnergyType, TrainerCard};
+    use crate::models::{Attack, AttackData, Card, EnergyType, TrainerCard};
     use crate::state::PendingAttackCoinChoice;
 
     fn act(action: SimpleAction) -> Action {
@@ -1197,12 +1232,12 @@ mod public_information_filter_tests {
         let mut state = State::default();
         state.pending_attack_coin_choice = Some(PendingAttackCoinChoice {
             actor: 0,
-            attack: Attack {
+            attack: AttackData {
                 energy_required: Vec::new(),
                 title: "Coin Attack".into(),
                 fixed_damage: 0,
                 effect: Some("Flip a coin.".into()),
-            },
+            }.into(),
             original_is_stack: false,
             flips: vec![true],
             victory_star_in_play_idx: 1,

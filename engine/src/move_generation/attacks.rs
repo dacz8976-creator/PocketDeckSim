@@ -1,7 +1,7 @@
 use crate::{
     actions::{
         abilities::AbilityMechanic, attacks::Mechanic, get_in_play_ability_mechanic,
-        has_in_play_ability_mechanic, SimpleAction, EFFECT_MECHANIC_MAP,
+        has_in_play_ability_mechanic, SimpleAction,
     },
     card_ids::CardId,
     effects::CardEffect,
@@ -81,10 +81,7 @@ pub(crate) fn generate_attack_actions(state: &State) -> Vec<SimpleAction> {
 
 /// Look up the `Mechanic` for an attack's effect text, if any.
 fn attack_mechanic(attack: &Attack) -> Option<&'static Mechanic> {
-    attack
-        .effect
-        .as_deref()
-        .and_then(|effect_text| EFFECT_MECHANIC_MAP.get(effect_text))
+    attack.mechanic()
 }
 
 /// "You can use this attack only if ..." conditions gate the attack at move generation

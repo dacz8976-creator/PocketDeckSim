@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use deckgym::card_ids::CardId;
-use deckgym::models::{Attack, Card, EnergyType, PokemonCard};
+use deckgym::models::{AttackData, Card, EnergyType, PokemonCardData};
 use lazy_static::lazy_static;
 
 fn num_match_approach(id: u16) -> Option<CardId> {
@@ -38,7 +38,7 @@ fn lazy_static_map_approach(id: &str) -> Option<CardId> {
 }
 
 lazy_static! {
-    static ref BULBASAUR: Card = Card::Pokemon(PokemonCard {
+    static ref BULBASAUR: Card = Card::Pokemon(PokemonCardData {
         id: "A1 001".to_string(),
         name: "Bulbasaur".to_string(),
         stage: 0,
@@ -47,17 +47,17 @@ lazy_static! {
         energy_type: EnergyType::Grass,
         secondary_energy_type: None,
         ability: None,
-        attacks: vec![Attack {
+        attacks: vec![AttackData {
             energy_required: vec![EnergyType::Grass, EnergyType::Colorless],
             title: "Vine Whip".to_string(),
             fixed_damage: 40,
             effect: None,
-        }],
+        }.into()],
         weakness: Some(EnergyType::Fire),
         retreat_cost: vec![EnergyType::Colorless],
         rarity: "◇".to_string(),
         booster_pack: "Genetic Apex (A1) Mewtwo".to_string(),
-    });
+    }.into());
 }
 
 pub fn get_card_lazy_map(id: CardId) -> &'static Card {
@@ -69,7 +69,7 @@ pub fn get_card_lazy_map(id: CardId) -> &'static Card {
 
 pub fn get_card_create(id: CardId) -> Card {
     match id {
-        CardId::A1001Bulbasaur => Card::Pokemon(PokemonCard {
+        CardId::A1001Bulbasaur => Card::Pokemon(PokemonCardData {
             id: "A1 001".to_string(),
             name: "Bulbasaur".to_string(),
             stage: 0,
@@ -78,17 +78,17 @@ pub fn get_card_create(id: CardId) -> Card {
             energy_type: EnergyType::Grass,
             secondary_energy_type: None,
             ability: None,
-            attacks: vec![Attack {
+            attacks: vec![AttackData {
                 energy_required: vec![EnergyType::Grass, EnergyType::Colorless],
                 title: "Vine Whip".to_string(),
                 fixed_damage: 40,
                 effect: None,
-            }],
+            }.into()],
             weakness: Some(EnergyType::Fire),
             retreat_cost: vec![EnergyType::Colorless],
             rarity: "◇".to_string(),
             booster_pack: "Genetic Apex (A1) Mewtwo".to_string(),
-        }),
+        }.into()),
         _ => panic!("Card not found"),
     }
 }

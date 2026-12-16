@@ -1,7 +1,7 @@
 use crate::{
     actions::abilities::AbilityMechanic,
     actions::{
-        abilities_switched_off, ability_mechanic_from_effect, energy_moves::UNBOUNDED_ENERGY_MOVES,
+        abilities_switched_off, energy_moves::UNBOUNDED_ENERGY_MOVES,
         selectable_status_conditions, SimpleAction,
     },
     hooks::is_ultra_beast,
@@ -26,7 +26,7 @@ pub(crate) fn generate_ability_actions(state: &State) -> Vec<SimpleAction> {
 }
 
 fn can_use_ability(state: &State, (in_play_index, card): (usize, &PlayedCard)) -> bool {
-    if card.card.get_ability().is_none() {
+    if card.card.ability_ref().is_none() {
         return false;
     }
 
@@ -40,8 +40,7 @@ fn can_use_ability(state: &State, (in_play_index, card): (usize, &PlayedCard)) -
 
     let mechanic = card
         .card
-        .get_ability()
-        .and_then(|a| ability_mechanic_from_effect(&a.effect))
+        .printed_ability_mechanic()
         .unwrap_or_else(|| {
             panic!(
                 "Ability seems not implemented for card ID: {}",

@@ -32,7 +32,7 @@ static CANONICAL_BY_EFFECT: LazyLock<HashMap<String, CardId>> = LazyLock::new(||
     let mut map = HashMap::new();
     for id in CardId::iter() {
         if let Card::Trainer(trainer) = get_card_by_enum(id) {
-            map.entry(trainer.effect).or_insert(id);
+            map.entry(trainer.effect.clone()).or_insert(id);
         }
     }
     map
@@ -45,7 +45,7 @@ static CANONICAL_BY_ID: LazyLock<HashMap<CardId, CardId>> = LazyLock::new(|| {
     let mut map = HashMap::new();
     for id in CardId::iter() {
         if let Card::Trainer(trainer) = get_card_by_enum(id) {
-            let canonical = *first.entry((trainer.name, trainer.effect)).or_insert(id);
+            let canonical = *first.entry((trainer.name.clone(), trainer.effect.clone())).or_insert(id);
             map.insert(id, canonical);
         }
     }
@@ -60,13 +60,14 @@ static CANONICAL_BY_ID: LazyLock<HashMap<CardId, CardId>> = LazyLock::new(|| {
 /// Returns `None` only for a card whose id and effect text are both unknown, which cannot happen
 /// for a card that came out of the database.
 pub fn canonical_trainer_id(trainer_card: &TrainerCard) -> Option<CardId> {
-    CardId::from_card_id(&trainer_card.id)
+    trainer_card.canonical_id()
+}
+
+/// [`canonical_trainer_id`], worked out once per card (`TrainerCard::canonical_id`).
+pub(crate) fn canonical_id_of(card_id: Option<CardId>, effect: &str) -> Option<CardId> {
+    card_id
         .and_then(|id| CANONICAL_BY_ID.get(&id).copied())
-        .or_else(|| {
-            CANONICAL_BY_EFFECT
-                .get(trainer_card.effect.as_str())
-                .copied()
-        })
+        .or_else(|| CANONICAL_BY_EFFECT.get(effect).copied())
 }
 
 #[cfg(test)]

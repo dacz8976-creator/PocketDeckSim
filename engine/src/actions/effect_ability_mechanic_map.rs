@@ -1,9 +1,9 @@
 // This code is initially generated from the database.json by card_enum_generator.rs.
 // but needs to be manually filled in with actual implementations.
 
-use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use crate::fast_hash::FastMap as HashMap;
 use crate::actions::abilities::{
     AbilityMechanic, AttackCostReductionScope, DeckSearchKind, DiscardSearchKind, DiscardSelection,
     KnockoutDamageTarget, NoRetreatCostCondition, NoRetreatCostTarget, RandomEvolutionTrigger,
@@ -17,7 +17,7 @@ use crate::State;
 /// Map from ability effect text to its AbilityMechanic.
 pub static EFFECT_ABILITY_MECHANIC_MAP: LazyLock<HashMap<&'static str, AbilityMechanic>> =
     LazyLock::new(|| {
-        let mut map: HashMap<&'static str, AbilityMechanic> = HashMap::new();
+        let mut map: HashMap<&'static str, AbilityMechanic> = HashMap::default();
         // Lycanroc ex (upstream #431)
         map.insert("If this Pokémon is in the Active Spot and is damaged by an attack from your opponent's Pokémon, do 30 damage to the Attacking Pokémon.", AbilityMechanic::CounterattackDamage { amount: 30 });
         map.insert(
@@ -934,25 +934,15 @@ pub fn ability_mechanic_from_effect(effect: &str) -> Option<&'static AbilityMech
     EFFECT_ABILITY_MECHANIC_MAP.get(effect)
 }
 
+#[inline]
 pub fn get_ability_mechanic(card: &Card) -> Option<&'static AbilityMechanic> {
-    let Card::Pokemon(pokemon) = card else {
-        return None;
-    };
-
-    if let Some(ability) = &pokemon.ability {
-        let mechanic = ability_mechanic_from_effect(&ability.effect);
-        if let Some(mechanic) = mechanic {
-            Some(mechanic)
-        } else {
-            None
-        }
-    } else {
-        None
-    }
+    card.printed_ability_mechanic()
 }
 
 pub fn has_ability_mechanic(card: &Card, mechanic: &AbilityMechanic) -> bool {
-    get_ability_mechanic(card) == Some(mechanic)
+    get_ability_mechanic(card).is_some_and(|printed| {
+        std::mem::discriminant(printed) == std::mem::discriminant(mechanic) && printed == mechanic
+    })
 }
 
 /// The Ability a Pokémon **in play** actually has right now, i.e. after board-wide Ability
@@ -966,14 +956,17 @@ pub fn has_ability_mechanic(card: &Card, mechanic: &AbilityMechanic) -> bool {
 /// `has_any_in_play_ability`, which asks only whether an Ability is printed. `get_ability_mechanic`
 /// remains the *raw* printed lookup and is correct only for cards that are not in play yet (a card
 /// still in hand being placed or evolved into) or that can never be Basic.
+#[inline]
 pub(crate) fn get_in_play_ability_mechanic(
     state: &State,
     pokemon: &PlayedCard,
 ) -> Option<&'static AbilityMechanic> {
+    // A card with no mapped Ability answers None either way, so most cards skip the board scan.
+    let mechanic = get_ability_mechanic(&pokemon.card)?;
     if abilities_switched_off(state, pokemon) {
         return None;
     }
-    get_ability_mechanic(&pokemon.card)
+    Some(mechanic)
 }
 
 /// The two ways an in-play Pokémon can lose its printed Ability: board-wide suppression of Basic
@@ -987,10 +980,7 @@ pub(crate) fn abilities_switched_off(state: &State, pokemon: &PlayedCard) -> boo
     }
     // `get_active_effects` (the raw stored list) rather than `get_effective_card_effects`, which
     // derives effects *from* abilities and would recurse back into this function.
-    pokemon
-        .get_active_effects()
-        .iter()
-        .any(|effect| matches!(effect, CardEffect::NoAbilities))
+    pokemon.has_active_effect(|effect| matches!(effect, CardEffect::NoAbilities))
 }
 
 /// The suppression-aware lookup for a card that is *entering* play — being placed onto the Bench
@@ -1021,17 +1011,24 @@ pub(crate) fn get_entering_play_ability_mechanic(
 /// Ability lost to Budew's Prickly Powder (`CardEffect::NoAbilities`), which counts as well.
 /// `_state` is kept so that the callers do not change.
 pub(crate) fn has_any_in_play_ability(_state: &State, pokemon: &PlayedCard) -> bool {
-    pokemon.card.get_ability().is_some()
+    pokemon.card.ability_ref().is_some()
 }
 
 /// [`get_in_play_ability_mechanic`] + equality, the suppression-aware counterpart of
 /// [`has_ability_mechanic`].
+#[inline]
 pub(crate) fn has_in_play_ability_mechanic(
     state: &State,
     pokemon: &PlayedCard,
     mechanic: &AbilityMechanic,
 ) -> bool {
-    get_in_play_ability_mechanic(state, pokemon) == Some(mechanic)
+    // A different printed mechanic answers false either way, so most cards skip the board scan.
+    let Some(printed) = get_ability_mechanic(&pokemon.card) else {
+        return false;
+    };
+    std::mem::discriminant(printed) == std::mem::discriminant(mechanic)
+        && printed == mechanic
+        && !abilities_switched_off(state, pokemon)
 }
 
 /// Whether any Pokémon in play (either side — the Ability is symmetric) is switching off the
@@ -1046,7 +1043,7 @@ pub(crate) fn has_in_play_ability_mechanic(
 pub(crate) fn basic_abilities_suppressed(state: &State) -> bool {
     (0..2).any(|player| {
         state.enumerate_in_play_pokemon(player).any(|(_, pokemon)| {
-            has_ability_mechanic(&pokemon.card, &AbilityMechanic::SuppressBasicAbilities)
+            pokemon.card.suppresses_basic_abilities()
                 // A holder that has itself lost its Abilities no longer switches anything off
                 // (Budew's Prickly Powder: "The Defending Pokémon loses all Abilities", with no
                 // stage limit; rules/05 #41). Read from the stored effects, not through the

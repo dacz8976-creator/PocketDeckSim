@@ -11,16 +11,22 @@ use crate::actions::{Action, SimpleAction};
 use crate::actions::{
     ability_mechanic_from_effect, get_in_play_ability_mechanic, has_any_in_play_ability, EFFECT_MECHANIC_MAP,
 };
-use crate::card_logic::get_highest_evolutions;
+use crate::card_logic::{get_highest_evolutions, get_highest_evolutions_from};
 use crate::effects::{CardEffect, TurnEffect};
 use crate::hooks::{
-    energy_missing, get_counterattack_damage, get_retreat_cost_for_player, get_stage, permanent_tool_reduction,
+    energy_missing, energy_missing_count, get_counterattack_damage, get_retreat_cost_for_player, get_stage,
+    permanent_tool_reduction,
     persistent_defender_damage, special_condition_blocks_attack_or_retreat, temporary_defender_reduction,
     to_playable_card, DamageModifierContext, DefenderHit,
 };
 use crate::models::{Attack, Card, EnergyType, PlayedCard, StatusCondition, TrainerType, BASIC_STAGE};
 use crate::state::GameOutcome;
 use crate::State;
+
+/// `kz<N>`: this file's evaluator with every weight and switch read at run time (players/kz_eval.rs). A child module,
+/// because it reads this file's private terms.
+#[path = "kz_eval.rs"]
+pub mod kz_eval;
 
 /// Coefficients for the parametric value function
 #[derive(Debug, Clone, Copy)]
@@ -341,6 +347,240 @@ pub fn public_clock_effect_ktc_value_function(state: &State, myself: usize) -> f
 /// Amendment 1, Sept 30). kta's call with [`EvalFeatures::KM`].
 pub fn public_clock_effect_km_value_function(state: &State, myself: usize) -> f64 {
     parametric_value_function_ex6(state, myself, &ValueFunctionParams::baseline(), true, false, true, true, false, EvalFeatures::KM)
+}
+
+/// vn (`players/vn_features.rs`): km's evaluator read as its terms, unweighted, each exactly as
+/// [`public_clock_effect_km_value_function`] computes it. `[0]` is the evaluating player, `[1]` the opponent.
+/// `score` is km's own number for the position. Reading these changes nothing in km.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct VnKmParts {
+    pub(crate) score: f64,
+    pub(crate) pokemon_value: [f64; 2],
+    pub(crate) online: [f64; 2],
+    pub(crate) safety: [f64; 2],
+    pub(crate) clock: [f64; 2],
+    pub(crate) fuel: [f64; 2],
+    pub(crate) online_count: [f64; 2],
+    pub(crate) energy_distance: [f64; 2],
+}
+
+/// [`VnKmParts`] for a live position. Terminal states are not read here; the caller scores them.
+pub(crate) fn vn_km_parts(state: &State, myself: usize) -> VnKmParts {
+    let params = ValueFunctionParams::baseline();
+    let features = EvalFeatures::KM;
+    if state.setup_opponent_hidden {
+        let (online, distance) = calculate_online_metrics(state, myself, 1.0);
+        return VnKmParts {
+            score: public_clock_effect_km_value_function(state, myself),
+            pokemon_value: [calculate_pokemon_value(state, myself, 1.0), 0.0],
+            online: [calculate_active_pokemon_online_score_ex(state, myself, false, false, false, None, false), 0.0],
+            safety: [calculate_active_safety(state, myself), 0.0],
+            online_count: [online, 0.0],
+            energy_distance: [distance, 0.0],
+            ..VnKmParts::default()
+        };
+    }
+    let opponent = (myself + 1) % 2;
+    let (my_clock, opp_clock) = kt_clocks(state, myself, true, true, false, features);
+    let my = extract_features(
+        state, myself, 1.0, false, false, true, true, false, true, false, false, None, None, Some(my_clock), false, false, true,
+    );
+    let opp = extract_features(
+        state, opponent, 1.0, true, false, true, true, false, true, false, false, None, None, Some(opp_clock), false, false, true,
+    );
+    let my_fuel = super::fuel_credit::fuel_credit(state, myself, true, &state.discard_energies[myself]);
+    let opp_fuel = super::fuel_credit::fuel_credit(state, opponent, false, &state.discard_energies[opponent]);
+    let score = (my.points - opp.points) * params.points
+        + (my.pokemon_value - opp.pokemon_value) * params.pokemon_value
+        + (my.hand_size - opp.hand_size) * params.hand_size
+        + (opp.deck_size - my.deck_size) * params.deck_size
+        + (-my.active_retreat_cost) * params.active_retreat_cost
+        + (my.active_pokemon_online_score - opp.active_pokemon_online_score) * params.active_pokemon_online_score
+        + (my.active_safety - opp.active_safety) * params.active_safety
+        + (my.active_has_tool - opp.active_has_tool) * params.active_has_tool
+        + (my.is_winner - opp.is_winner) * params.is_winner
+        + (my.turns_until_opponent_wins - opp.turns_until_opponent_wins) * params.turns_until_opponent_wins
+        + (my.online_pokemon_count - opp.online_pokemon_count) * params.online_pokemon_count
+        + (my.energy_distance_to_online - opp.energy_distance_to_online) * params.energy_distance_to_online
+        + opp.discard_size * params.opponent_discard_size
+        + (my_fuel - opp_fuel) * params.pokemon_value;
+    VnKmParts {
+        score,
+        pokemon_value: [my.pokemon_value, opp.pokemon_value],
+        online: [my.active_pokemon_online_score, opp.active_pokemon_online_score],
+        safety: [my.active_safety, opp.active_safety],
+        clock: [my.turns_until_opponent_wins, opp.turns_until_opponent_wins],
+        fuel: [my_fuel, opp_fuel],
+        online_count: [my.online_pokemon_count, opp.online_pokemon_count],
+        energy_distance: [my.energy_distance_to_online, opp.energy_distance_to_online],
+    }
+}
+
+/// vn: km's damage estimate for an attack from this slot.
+pub(crate) fn vn_estimated_damage(attack: &Attack, slot: &PlayedCard, state: &State, player: usize) -> f64 {
+    estimated_attack_damage_ex(attack, slot, state, player, false)
+}
+
+/// rs2: how many hits a random-target attack makes and how many Pokemon each hit can land on, read from the board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RandomTargetShape {
+    /// Hits (the attack's own count, or the Energy it counts, plus any extra hits a turn effect adds to the current player's).
+    pub times: usize,
+    /// Pokemon a hit can choose among: the opponent's in play, plus the attacker's own Bench when the attack says so.
+    pub targets: usize,
+    /// Printed damage of one hit.
+    pub damage_per_hit: u32,
+}
+
+/// rs2: the shape of `attack` if it picks targets at random (`RandomSpreadDamage`, or the per-Energy random hits), read
+/// from `state`, exactly as the engine reads it (`random_spread_damage` and `random_damage_to_opponent_pokemon_per_self_energy`
+/// in `actions/apply_attack_action.rs`): every hit is drawn uniformly and independently, with replacement, among the
+/// opponent's Pokemon in play (Active and Bench) and, if the text says so, the attacker's own Bench. `slot` is the attacker
+/// and `player` its owner. A turn effect's extra hits (Drayden) are counted only for the player whose turn it is, since the
+/// effect ends with that turn. No card is named.
+pub(crate) fn random_target_shape(attack: &Attack, slot: &PlayedCard, state: &State, player: usize) -> Option<RandomTargetShape> {
+    let opponent = (player + 1) % 2;
+    let opposing = state.enumerate_in_play_pokemon(opponent).count();
+    match attack.mechanic()? {
+        Mechanic::RandomSpreadDamage { times, damage_per_hit, include_own_bench } => {
+            let own = if *include_own_bench { state.enumerate_bench_pokemon(player).count() } else { 0 };
+            let extra = if player == state.current_player { crate::hooks::get_extra_random_spread_hits(state, &attack.title) } else { 0 };
+            Some(RandomTargetShape { times: *times + extra, targets: opposing + own, damage_per_hit: *damage_per_hit })
+        }
+        Mechanic::RandomDamageToOpponentPokemonPerSelfEnergy { energy_type, damage_per_hit } => Some(RandomTargetShape {
+            times: slot.attached_energy.iter().filter(|e| *e == energy_type).count(),
+            targets: opposing,
+            damage_per_hit: *damage_per_hit,
+        }),
+        _ => None,
+    }
+}
+
+/// rs2: what the hits of one random-target attack do to ONE target of the `targets` it can choose among.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct RandomHitsOnTarget {
+    /// Expected HP removed from the target: the target's HP caps the damage of each outcome before the outcomes are averaged.
+    pub expected_removed: f64,
+    /// Chance the target is Knocked Out by the attack.
+    pub ko_chance: f64,
+}
+
+/// rs2: the engine resolves a random-target attack by adding up, per target, the hits that landed on it (`k` hits of
+/// `damage_per_hit`: `enumerate_random_damage_outcomes`) and running `handle_damage_only` ONCE on that sum, so Weakness,
+/// reductions and protection act on the sum, not on each hit. `after_modifiers(raw)` gives what the damage stages leave
+/// of `raw` as `(probability, damage)` branches (one branch unless an Ability flips a coin). The hit count of one target is
+/// Binomial(times, 1 / targets). Each outcome is capped at `hp` and the knockout counted before any averaging. `guts`: the
+/// target has the Ability that flips a coin to survive a knockout at 10 HP (the engine's `forecast_apply_damage_after_coins`).
+pub(crate) fn random_hits_on_target(
+    times: usize,
+    targets: usize,
+    damage_per_hit: u32,
+    hp: u32,
+    guts: bool,
+    after_modifiers: &dyn Fn(u32) -> Vec<(f64, f64)>,
+) -> RandomHitsOnTarget {
+    if targets == 0 || times == 0 || hp == 0 {
+        return RandomHitsOnTarget { expected_removed: 0.0, ko_chance: 0.0 };
+    }
+    let p = 1.0 / targets as f64;
+    let hp_f = hp as f64;
+    let mut removed = 0.0;
+    let mut ko = 0.0;
+    for k in 1..=times {
+        let mut choose = 1.0f64;
+        for i in 0..k {
+            choose = choose * (times - i) as f64 / (i + 1) as f64;
+        }
+        let pmf = choose * p.powi(k as i32) * (1.0 - p).powi((times - k) as i32);
+        for (branch, damage) in after_modifiers(damage_per_hit.saturating_mul(k as u32)) {
+            if damage >= hp_f {
+                if guts {
+                    // Heads: it stays at 10 HP (the engine sets its remaining HP to 10). Tails: Knocked Out.
+                    removed += pmf * branch * (0.5 * hp_f + 0.5 * (hp_f - 10.0).max(0.0));
+                    ko += pmf * branch * 0.5;
+                } else {
+                    removed += pmf * branch * hp_f;
+                    ko += pmf * branch;
+                }
+            } else {
+                removed += pmf * branch * damage;
+            }
+        }
+    }
+    RandomHitsOnTarget { expected_removed: removed, ko_chance: ko }
+}
+
+/// rs2: what a random-target `attack` does to `victim` (owned by `victim_owner`, hit as `hit` says: the Active, or a
+/// Benched one), from the attacker's side `player`, as an exact computation (no sampling). `slot` is the Pokemon whose
+/// Energy the attack reads and `attacker` the one that attacks (the two differ for a form it could evolve into). The damage
+/// stages are those of `persistent_defender_damage` (protection, Weakness on the Active only, Tool and Ability cuts, a
+/// coin-flip Ability's two branches), run on the summed damage of each hit count, less the cuts that last this turn only
+/// ([`temporary_defender_reduction`] for `attack_turn`, the Active only). The attacker's own bonuses (Stadium, Abilities, ...)
+/// are not read, as for every other attack of the vn features. `None` for an attack that does not choose its targets at random.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn vn_random_target_read(
+    attack: &Attack,
+    slot: &PlayedCard,
+    attacker: &PlayedCard,
+    state: &State,
+    player: usize,
+    victim: &PlayedCard,
+    victim_owner: usize,
+    hit: DefenderHit,
+    attack_turn: u32,
+) -> Option<RandomHitsOnTarget> {
+    let shape = random_target_shape(attack, slot, state, player)?;
+    let context = DamageModifierContext { attack_name: Some(&attack.title), attack_effect: attack.effect.as_deref() };
+    let cut = if hit == DefenderHit::Active {
+        temporary_defender_reduction(state, victim_owner, victim, attacker, context, attack_turn) as f64
+    } else {
+        0.0
+    };
+    let ability = get_in_play_ability_mechanic(state, victim);
+    let coin = ability.and_then(crate::actions::card_effect_from_ability_mechanic);
+    let guts = matches!(ability, Some(AbilityMechanic::CoinFlipToSurviveKnockOut));
+    let after_modifiers = |raw: u32| -> Vec<(f64, f64)> {
+        // `persistent_defender_damage` returns the expectation over a coin-flip Ability's coin; the branches are recovered.
+        let (expected, _) = persistent_defender_damage(state, player, attacker, victim_owner, victim, raw, context, hit);
+        match coin {
+            Some(CardEffect::CoinFlipToPreventIncomingDamage) => {
+                let full = (2.0 * expected - cut).max(0.0);
+                vec![(0.5, full), (0.5, 0.0)]
+            }
+            Some(CardEffect::CoinFlipToReduceIncomingDamage { amount }) => {
+                let amount = amount as f64;
+                let before = if expected >= amount / 2.0 { expected + amount / 2.0 } else { 2.0 * expected };
+                let full = (before - cut).max(0.0);
+                vec![(0.5, full), (0.5, (full - amount).max(0.0))]
+            }
+            _ => vec![(1.0, (expected - cut).max(0.0))],
+        }
+    };
+    Some(random_hits_on_target(shape.times, shape.targets, shape.damage_per_hit, victim.get_remaining_hp(), guts, &after_modifiers))
+}
+
+/// rs2: `vn_estimated_damage`, and with `spread` on a random-target attack reads times x damage / targets, the damage one
+/// target takes on average before Weakness, cuts and the target's HP. It is NOT the damage input of the net: it only
+/// says whether the attack damages at all (`> 0`) and stands in when there is no opposing Active to read the attack
+/// against; the net's damage and knockout inputs are [`vn_random_target_read`]. With `spread` off it is exactly
+/// `vn_estimated_damage`.
+pub(crate) fn vn_estimated_damage_ex(attack: &Attack, slot: &PlayedCard, state: &State, player: usize, spread: bool) -> f64 {
+    if spread {
+        if let Some(shape) = random_target_shape(attack, slot, state, player) {
+            return if shape.targets == 0 { 0.0 } else { shape.times as f64 * shape.damage_per_hit as f64 / shape.targets as f64 };
+        }
+    }
+    vn_estimated_damage(attack, slot, state, player)
+}
+
+/// vn: whether an attack's damage can only go to the opponent's Bench.
+pub(crate) fn vn_only_damages_the_bench(attack: &Attack) -> bool {
+    only_damages_the_bench(attack)
+}
+
+/// vn: the turn `owner` next attacks on, as km's clock reads it.
+pub(crate) fn vn_owner_next_turn(state: &State, owner: usize) -> u32 {
+    owner_next_turn(state, owner).0
 }
 
 /// Weight of [`best_benched_attacker_online_score`] in `kq`: half the Active online score's 500 in
@@ -691,6 +931,9 @@ fn parametric_value_function_ex6(
             };
         }
     }
+    // km and most tiers weight the online metrics 0, and with both at 0 the sum below is the same to the bit: no
+    // partial sum can be -0.0 (the first term isn't, and x + (-x) is +0.0), so adding a zero of either sign changes nothing.
+    let online_metrics = params.online_pokemon_count != 0.0 || params.energy_distance_to_online != 0.0;
     if state.setup_opponent_hidden {
         // Own development terms only: a concealed opposing board must not become
         // a fictitious no-threat/no-Pokemon position in the battle evaluator.
@@ -700,7 +943,8 @@ fn parametric_value_function_ex6(
         } else {
             calculate_pokemon_value(state, myself, 1.0)
         };
-        let (online, distance) = calculate_online_metrics(state, myself, 1.0);
+        let (online, distance) =
+            if online_metrics { calculate_online_metrics(state, myself, 1.0) } else { (0.0, 0.0) };
         let setup_score = pokemon_value * params.pokemon_value
             + state.hands[myself].len() as f64 * params.hand_size
             - state.decks[myself].cards.len() as f64 * params.deck_size
@@ -753,6 +997,7 @@ fn parametric_value_function_ex6(
             kt_clocks.map(|(mine, _)| mine),
             features.evolution_steps,
             features.zone_to_bench,
+            online_metrics,
         ),
         extract_features(
             state,
@@ -771,6 +1016,7 @@ fn parametric_value_function_ex6(
             kt_clocks.map(|(_, theirs)| theirs),
             features.evolution_steps,
             features.zone_to_bench,
+            online_metrics,
         ),
     );
     // kt, ktb (switch 2): no flat term for a Tool on the Active.
@@ -862,6 +1108,7 @@ fn extract_features(
     clock: Option<f64>,
     evolution_steps: bool,
     zone_to_bench: bool,
+    online_metrics: bool,
 ) -> Features {
     let points = state.points[player] as f64;
     let pokemon_value = if value_aware {
@@ -879,8 +1126,11 @@ fn extract_features(
     let hand_size = state.hands[player].len() as f64;
     let deck_size = state.decks[player].cards.len() as f64;
     let active_retreat_cost = get_active_retreat_cost(state, player, public_evaluation) as f64;
-    let (online_pokemon_count, energy_distance_to_online) =
-        calculate_online_metrics(state, player, active_factor);
+    let (online_pokemon_count, energy_distance_to_online) = if online_metrics {
+        calculate_online_metrics(state, player, active_factor)
+    } else {
+        (0.0, 0.0)
+    };
     let active_pokemon_online_score = calculate_active_pokemon_online_score_ex(
         state,
         player,
@@ -953,7 +1203,7 @@ fn get_active_retreat_cost(state: &State, player: usize, public_evaluation: bool
             if public_evaluation {
                 // Use the holder's side and persistent board modifiers while excluding
                 // current-turn discounts that have no value unless a retreat follows.
-                crate::hooks::get_board_retreat_cost_for_player(state, player, card).len()
+                crate::hooks::get_board_retreat_cost_len_for_player(state, player, card)
             } else {
                 card.card.get_retreat_cost().map(|rc| rc.len()).unwrap_or(5)
             }
@@ -1321,7 +1571,7 @@ fn threat_candidates(
     projection: Option<Projection>,
     attack_damage: &dyn Fn(&Attack, &PlayedCard) -> u32,
 ) -> Vec<ThreatCandidate> {
-    let mut candidates: Vec<ThreatCandidate> = Vec::new();
+    let mut candidates: Vec<ThreatCandidate> = Vec::with_capacity(8);
     for (slot, pokemon) in state.enumerate_in_play_pokemon(owner) {
         // kpr: the Active's missing Energy and damage are counted as it will stand at its next attack
         // ([`at_next_attack`]); kph's fix B: a benched Pokemon's with the Zone Energy ([`projected_zone_energy`]).
@@ -1339,26 +1589,27 @@ fn threat_candidates(
             }
             _ => pokemon,
         };
-        for (attack, atk) in pokemon.card.get_attacks().iter().enumerate() {
+        for (attack, atk) in pokemon.card.attacks().iter().enumerate() {
             let damage = attack_damage(atk, charged);
             if damage == 0 {
                 continue;
             }
-            let missing = energy_missing(charged, &atk.energy_required, state, owner).len();
+            let missing = energy_missing_count(charged, &atk.energy_required, state, owner);
             candidates.push(ThreatCandidate { slot, damage, missing, form: None, attack });
         }
         if read_scanned_zones {
-            if let Card::Pokemon(current) = &pokemon.card {
+            // A Stage 2's only target is itself, no step away, so it adds nothing.
+            if let Some(current) = matches_evolving_pokemon(&pokemon.card) {
                 for (form, target) in evolution_targets(state, owner, pokemon).into_iter().enumerate() {
                     let Card::Pokemon(t) = &target else { continue };
                     let steps = t.stage.saturating_sub(current.stage) as usize;
                     if steps == 0 {
                         continue;
                     }
-                    for (attack, atk) in target.get_attacks().iter().enumerate() {
+                    for (attack, atk) in target.attacks().iter().enumerate() {
                         let damage = attack_damage(atk, charged);
                         if damage > 0 {
-                            let missing = energy_missing(charged, &atk.energy_required, state, owner).len() + steps;
+                            let missing = energy_missing_count(charged, &atk.energy_required, state, owner) + steps;
                             candidates.push(ThreatCandidate { slot, damage, missing, form: Some(form), attack });
                         }
                     }
@@ -1367,6 +1618,14 @@ fn threat_candidates(
         }
     }
     candidates
+}
+
+/// `card` as a Pokémon that may yet evolve (Basic or Stage 1).
+fn matches_evolving_pokemon(card: &Card) -> Option<&crate::models::PokemonCard> {
+    match card {
+        Card::Pokemon(pokemon) if pokemon.stage != 2 => Some(pokemon),
+        _ => None,
+    }
 }
 
 /// B2b diagnostic, only in builds with the `status-clock` feature: a threat in the Active Spot that is Asleep misses
@@ -1559,7 +1818,7 @@ fn kd_attacker(
             to_playable_card(&targets[form], false)
         }
     };
-    let attack = form.card.get_attacks()[c.attack].clone();
+    let attack = form.card.attacks()[c.attack];
     (form, attack)
 }
 
@@ -1765,7 +2024,13 @@ fn kt_clock_stadium(
     let lead = threat.missing as f64 + status_clock_turns(state, owner, threat.slot);
     // Switch 1: the threat as it attacks (its form and attack) and f, its first attack turn.
     let cuts = cuts.then(|| {
-        let (attacker, attack) = kd_attacker(state, owner, &threat, &mut None);
+        // The threat's Pokémon as it stands needs no copy; an evolved form is a new one.
+        let pokemon = state.in_play_pokemon[owner][threat.slot].as_ref().expect("the candidate was found in play");
+        let attacker = match threat.form {
+            None => std::borrow::Cow::Borrowed(pokemon),
+            Some(form) => std::borrow::Cow::Owned(to_playable_card(&evolution_targets(state, owner, pokemon)[form], false)),
+        };
+        let attack = attacker.card.attacks()[threat.attack];
         let (next_turn, attach_next) = owner_next_turn(state, owner);
         let (f, _) = first_attack_turn_number(next_turn, attach_next, threat.missing);
         (attacker, attack, f)
@@ -1961,10 +2226,9 @@ fn ko_turns_after_first_attack(hp: f64, first: f64, max_damage: f64) -> f64 {
 /// wins a tie independent of the order of the (shuffled) deck; tied forms have the same damage and missing
 /// Energy, so the clock of every tier without kd is unchanged by it.
 fn evolution_targets(state: &State, owner: usize, pokemon: &PlayedCard) -> Vec<Card> {
-    let mut available: Vec<Card> = state.decks[owner].cards.to_vec();
-    available.extend(state.hands[owner].iter().cloned());
-    let mut targets = get_highest_evolutions(&pokemon.card, &available);
-    targets.sort_by_cached_key(|card| card.get_id());
+    let available = state.decks[owner].cards.iter().chain(state.hands[owner].iter());
+    let mut targets = get_highest_evolutions_from(&pokemon.card, available);
+    targets.sort_by_key(|card| card.id_str());
     targets
 }
 
@@ -2102,7 +2366,7 @@ fn calculate_online_metrics(state: &State, player: usize, active_factor: f64) ->
         .map(|(pos, card)| {
             let min_distance = card
                 .card
-                .get_attacks()
+                .attacks()
                 .iter()
                 .map(|atk| {
                     let missing = energy_missing(card, &atk.energy_required, state, player);
@@ -2245,10 +2509,7 @@ fn estimated_attack_damage_ex(
     spread_aware: bool,
 ) -> f64 {
     let fixed = attack.fixed_damage as f64;
-    let Some(effect) = &attack.effect else {
-        return fixed;
-    };
-    let Some(mechanic) = EFFECT_MECHANIC_MAP.get(effect.as_str()) else {
+    let Some(mechanic) = attack.mechanic() else {
         return fixed;
     };
     if spread_aware {
@@ -2605,18 +2866,18 @@ fn evolution_potential(
 
 /// Helper function to calculate relevant energy for a Pokemon
 fn get_relevant_energy(state: &State, player: usize, card: &PlayedCard) -> f64 {
-    let most_expensive_attack_cost: Vec<EnergyType> = card
+    let most_expensive_attack_cost: &[EnergyType] = card
         .card
-        .get_attacks()
+        .attacks()
         .iter()
-        .map(|atk| atk.energy_required.clone())
+        .map(|atk| &atk.data().energy_required)
         .max()
-        .unwrap_or_default();
+        .map_or(&[], Vec::as_slice);
 
-    let missing = energy_missing(card, &most_expensive_attack_cost, state, player);
+    let missing = energy_missing_count(card, most_expensive_attack_cost, state, player);
 
     let total = most_expensive_attack_cost.len() as f64;
-    total - missing.len() as f64
+    total - missing as f64
 }
 
 /// Calculate active safety
@@ -3029,16 +3290,11 @@ fn online_yardstick(
     // §40: these are HIDDEN zones. When scoring an opponent we must not look in them, so
     // `public_only` leaves the list empty and the scan below falls through to the card that
     // is actually on the board — which is what an opposing player can see.
-    let available_cards: Vec<Card> = if public_only {
-        Vec::new()
-    } else {
-        let mut cards: Vec<Card> = state.decks[player].cards.to_vec();
-        cards.extend(state.hands[player].iter().cloned());
-        cards
-    };
+    let (deck, hand): (&[Card], &[Card]) =
+        if public_only { (&[], &[]) } else { (&state.decks[player].cards, &state.hands[player]) };
 
     // Find the highest evolution available
-    let highest_evolutions = get_highest_evolutions(&active_pokemon.card, &available_cards);
+    let highest_evolutions = get_highest_evolutions_from(&active_pokemon.card, deck.iter().chain(hand));
 
     // If no evolutions found, use the current card
     let target_card = if highest_evolutions.is_empty() {
@@ -3052,29 +3308,28 @@ fn online_yardstick(
     // fewest missing energy, then highest estimated damage — instead of the
     // lexicographically-"most expensive" cost, which for multi-type attackers can be a
     // cost this deck can never pay (so the score would be stuck regardless of charging).
-    let yardstick_cost: Vec<EnergyType> = if effect_aware {
+    let yardstick_cost: &[EnergyType] = if effect_aware {
         target_card
-            .get_attacks()
+            .attacks()
             .iter()
             .map(|atk| {
-                let missing = energy_missing(active_pokemon, &atk.energy_required, state, player);
+                let missing = energy_missing_count(active_pokemon, &atk.energy_required, state, player);
                 let est =
                     estimated_attack_damage_ex(atk, active_pokemon, state, player, reserve_aware);
-                (missing.len(), est, atk.energy_required.clone())
+                (missing, est, &atk.data().energy_required)
             })
             .min_by(|(m1, e1, _), (m2, e2, _)| {
                 m1.cmp(m2).then(e2.partial_cmp(e1).unwrap_or(std::cmp::Ordering::Equal))
             })
-            .map(|(_, _, cost)| cost)
-            .unwrap_or_default()
+            .map_or(&[], |(_, _, cost)| cost.as_slice())
     } else {
         // Get the highest attack energy cost from the target card (historical behaviour)
         target_card
-            .get_attacks()
+            .attacks()
             .iter()
-            .map(|atk| atk.energy_required.clone())
+            .map(|atk| &atk.data().energy_required)
             .max()
-            .unwrap_or_default()
+            .map_or(&[], Vec::as_slice)
     };
 
     let stage = match target_card {
@@ -3084,8 +3339,8 @@ fn online_yardstick(
     if yardstick_cost.is_empty() {
         return (stage, 0, 0);
     }
-    let missing = energy_missing(active_pokemon, &yardstick_cost, state, player);
-    (stage, yardstick_cost.len(), missing.len())
+    let missing = energy_missing_count(active_pokemon, yardstick_cost, state, player);
+    (stage, yardstick_cost.len(), missing)
 }
 
 /// kq (B5): the best benched attacker's readiness: the highest [`pokemon_online_score`] (`k`'s Active online score,
@@ -3933,12 +4188,12 @@ mod kd_feature_tests {
             let mut texts: Vec<&str> =
                 EFFECT_MECHANIC_MAP.iter().filter(|(_, mechanic)| wanted(mechanic)).map(|(text, _)| *text).collect();
             texts.sort();
-            Attack {
+            crate::models::AttackData {
                 energy_required: vec![],
                 title: "Test".to_string(),
                 fixed_damage: 10,
                 effect: Some(texts[0].to_string()),
-            }
+            }.into()
         };
         let state = State::default();
         let bonus = |attack: &Attack, victim: CardId| defender_identity_bonus(&state, attack, &mon(victim));
@@ -3975,7 +4230,7 @@ mod kd_feature_tests {
             .collect();
         texts.sort();
         let attack =
-            Attack { energy_required: vec![], title: "Test".to_string(), fixed_damage: 10, effect: Some(texts[0].to_string()) };
+            crate::models::AttackData { energy_required: vec![], title: "Test".to_string(), fixed_damage: 10, effect: Some(texts[0].to_string()) }.into();
         let state = State::default();
         let mut dual = mon(CardId::B3005Treecko);
         let Card::Pokemon(pokemon) = &mut dual.card else { panic!("Treecko is a Pokemon") };
@@ -6045,3 +6300,4 @@ mod km_tests {
         assert!(n2_acts > 10 && cut_acts > 20, "{n2_acts} cases where N2 acts, {cut_acts} where a cut acts");
     }
 }
+

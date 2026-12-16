@@ -1037,7 +1037,7 @@ fn search_penny_entry(
         } else {
             let copied_outcomes = try_copied_supporter_outcomes(action.actor, state, &copied)?;
             if copied_outcomes.has_any_coin_paths() {
-                return Err(UnpricedForecast::unsupported_trainer_coin(copied.id));
+                return Err(UnpricedForecast::unsupported_trainer_coin(copied.id.clone()));
             }
             for (probability, mutation, paths) in copied_outcomes.into_branches_with_coin_paths() {
                 let original = action.clone();

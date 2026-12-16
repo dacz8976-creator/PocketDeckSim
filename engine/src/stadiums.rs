@@ -107,12 +107,11 @@ pub fn can_use_mesagoza(state: &State, player: usize) -> bool {
 }
 
 pub fn has_stadium(state: &State, reference_stadium_id: CardId) -> bool {
-    let reference_effect = stadium_effect_text_from_card_id(reference_stadium_id);
     let Some(active_stadium) = &state.active_stadium else {
         return false;
     };
-    let trainer_card = ensure_stadium_card(active_stadium);
-    trainer_card.effect == reference_effect
+    let reference_card = get_card_by_enum(reference_stadium_id);
+    ensure_stadium_card(active_stadium).effect_id() == ensure_stadium_card(&reference_card).effect_id()
 }
 
 pub fn is_starting_plains_active(state: &State) -> bool {

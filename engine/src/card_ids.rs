@@ -1,7 +1,7 @@
 // This is code generated from the database.json by card_enum_generator.rs. Do not edit manually.
 
+use crate::fast_hash::FastMap as HashMap;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::sync::LazyLock;
 use strum_macros::EnumIter;
 
@@ -4587,7 +4587,7 @@ pub enum CardId {
 }
 
 static CARD_ID_MAP: LazyLock<HashMap<&'static str, CardId>> = LazyLock::new(|| {
-    let mut map = HashMap::new();
+    let mut map = HashMap::default();
     add_card_ids_chunk_0(&mut map);
     add_card_ids_chunk_1(&mut map);
     add_card_ids_chunk_2(&mut map);

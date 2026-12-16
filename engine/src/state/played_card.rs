@@ -296,6 +296,7 @@ impl PlayedCard {
         self.ability_hp_bonus = bonus;
     }
 
+    #[inline]
     pub fn get_remaining_hp(&self) -> u32 {
         self.get_effective_total_hp()
             .saturating_sub(self.damage_counters)
@@ -310,8 +311,17 @@ impl PlayedCard {
     }
 
     /// Returns effective total HP considering abilities like Reuniclus Infinite Increase
+    #[inline]
     pub(crate) fn get_effective_total_hp(&self) -> u32 {
-        let mut effective_hp = self.base_hp;
+        let mut effective_hp = self.base_hp + self.stadium_hp_bonus + self.ability_hp_bonus;
+        if !self.attached_tools.is_empty() {
+            effective_hp += self.tool_hp_bonus();
+        }
+        effective_hp
+    }
+
+    fn tool_hp_bonus(&self) -> u32 {
+        let mut effective_hp = 0;
 
         // Tool bonuses. Type/stage-specific caps only apply to matching Pokémon (the tools are
         // attachable to anything, but their HP bonus is gated by the holder).
@@ -333,12 +343,9 @@ impl PlayedCard {
         if matches!(&self.card, Card::Pokemon(p) if p.stage == 1) {
             effective_hp += 30 * tool_count(self, CardId::B3b065ElegantCape);
         }
-        if is_ancient_pokemon(&self.get_name()) {
+        if is_ancient_pokemon(self.card.name_str()) {
             effective_hp += 40 * tool_count(self, CardId::B3a069AncientBoosterEnergyCapsule);
         }
-
-        effective_hp += self.stadium_hp_bonus;
-        effective_hp += self.ability_hp_bonus;
 
         effective_hp
     }
@@ -384,6 +391,12 @@ impl PlayedCard {
             .iter()
             .map(|(effect, _)| effect.clone())
             .collect()
+    }
+
+    /// Whether a stored effect matches, without [`Self::get_active_effects`]'s copy of the list.
+    #[inline]
+    pub(crate) fn has_active_effect(&self, wanted: impl Fn(&CardEffect) -> bool) -> bool {
+        self.effects.iter().any(|(effect, _)| wanted(effect))
     }
 
     /// All effects currently on this Pokémon: the stored (turn-duration) effects from
@@ -557,7 +570,8 @@ impl PlayedCard {
         state: &State,
         player: usize,
     ) -> Vec<EnergyType> {
-        let double_grass = self.has_double_grass(state, player);
+        let double_grass = self.attached_energy.contains(&EnergyType::Grass)
+            && self.has_double_grass(state, player);
         if double_grass {
             let mut doubled = Vec::new();
             for energy in &self.attached_energy {

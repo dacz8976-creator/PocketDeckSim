@@ -1,18 +1,18 @@
 // This code is initially generated from the database.json by card_enum_generator.rs.
 // but needs to be manually filled in with actual implementations.
 
-use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use crate::{
     actions::attacks::{BenchDamageFilter, BenchSide, CopyAttackSource, HandCardKind, Mechanic},
+    fast_hash::FastMap as HashMap,
     effects::{CardEffect, TurnEffect, UNTIL_LEAVES_ACTIVE_SPOT},
     models::{EnergyType, StatusCondition, TrainerType},
 };
 
 /// Map from attack effect text to its implementation.
 pub static EFFECT_MECHANIC_MAP: LazyLock<HashMap<&'static str, Mechanic>> = LazyLock::new(|| {
-    let mut map: HashMap<&'static str, Mechanic> = HashMap::new();
+    let mut map: HashMap<&'static str, Mechanic> = HashMap::default();
     // Dual Fusion ex (upstream #431). 4 entries as upstream wrote them; 3 translated to the
     // variant this fork maps the sibling text to (each noted).
     // Mew ex

@@ -78,7 +78,7 @@ impl State {
             return true;
         }
         let blocked = self
-            .get_current_turn_effects()
+            .current_turn_effects()
             .iter()
             .any(|x| matches!(x, TurnEffect::NoEnergyFromZoneToActive));
         !blocked

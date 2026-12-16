@@ -130,7 +130,7 @@ fn print_enums(card_map: &IndexMap<String, Card>, id_to_enum: &IndexMap<String, 
     println!();
     println!("use serde::{{Deserialize, Serialize}};");
     println!("use strum_macros::EnumIter;");
-    println!("use std::collections::HashMap;");
+    println!("use crate::fast_hash::FastMap as HashMap;");
     println!("use std::sync::LazyLock;");
     println!();
     println!(
@@ -158,7 +158,7 @@ fn card_id_lookup_source(id_to_enum: &IndexMap<String, String>) -> String {
     // on Windows as the card catalog grows.
     let entries: Vec<_> = id_to_enum.iter().collect();
     let chunks: Vec<_> = entries.chunks(128).collect();
-    let mut source = String::from("static CARD_ID_MAP: LazyLock<HashMap<&'static str, CardId>> = LazyLock::new(|| {\n    let mut map = HashMap::new();\n");
+    let mut source = String::from("static CARD_ID_MAP: LazyLock<HashMap<&'static str, CardId>> = LazyLock::new(|| {\n    let mut map = HashMap::default();\n");
     for index in 0..chunks.len() {
         source.push_str(&format!("    add_card_ids_chunk_{index}(&mut map);\n"));
     }
@@ -186,16 +186,16 @@ fn print_database(card_map: &IndexMap<String, Card>) {
     println!("use crate::{{");
     println!("    card_ids::CardId,");
     println!(
-        "    models::{{Ability, Attack, Card, EnergyType, PokemonCard, TrainerCard, TrainerType}},"
+        "    models::literals::{{index_by_card_id, Ability, Attack, Card, EnergyType, PokemonCard, TrainerCard, TrainerType}},"
     );
     println!("}};");
     println!();
-    println!("static DATABASE: LazyLock<HashMap<CardId, Card>> = LazyLock::new(|| {{");
+    println!("static DATABASE: LazyLock<Vec<Option<crate::models::Card>>> = LazyLock::new(|| {{");
     println!("    let mut map = HashMap::new();");
     for chunk_idx in 0..card_map.len().div_ceil(CHUNK_SIZE) {
         println!("    populate_database_chunk_{chunk_idx}(&mut map);");
     }
-    println!("    map");
+    println!("    index_by_card_id(map)");
     println!("}});");
     println!();
     for (chunk_idx, chunk) in card_map
@@ -211,11 +211,8 @@ fn print_database(card_map: &IndexMap<String, Card>) {
         println!("}}");
         println!();
     }
-    println!("pub fn get_card_by_enum(id: CardId) -> Card {{");
-    println!("    DATABASE");
-    println!("        .get(&id)");
-    println!("        .unwrap_or_else(|| panic!(\"Missing generated card for {{:?}}\", id))");
-    println!("        .clone()");
+    println!("pub fn get_card_by_enum(id: CardId) -> crate::models::Card {{");
+    println!("    DATABASE[id as usize].unwrap_or_else(|| panic!(\"Missing generated card for {{:?}}\", id))");
     println!("}}");
 }
 
@@ -223,8 +220,8 @@ fn print_card_insert(enum_name: &str, card: &Card) {
     match card {
         Card::Pokemon(pokemon_card) => {
             println!("    map.insert(CardId::{enum_name}, Card::Pokemon(PokemonCard {{");
-            println!("            id: \"{}\".to_string(),", pokemon_card.id);
-            println!("            name: \"{}\".to_string(),", pokemon_card.name);
+            println!("            id: \"{}\",", pokemon_card.id);
+            println!("            name: \"{}\",", pokemon_card.name);
             println!("            stage: {},", pokemon_card.stage);
             println!(
                 "            evolves_from: {},",
@@ -253,29 +250,29 @@ fn print_card_insert(enum_name: &str, card: &Card) {
                 to_rust_energy_vec(&pokemon_card.retreat_cost)
             );
             println!(
-                "            rarity: \"{}\".to_string(),",
+                "            rarity: \"{}\",",
                 pokemon_card.rarity
             );
             println!(
-                "            booster_pack: \"{}\".to_string(),",
+                "            booster_pack: \"{}\",",
                 pokemon_card.booster_pack
             );
             println!("        }}));");
         }
         Card::Trainer(trainer_card) => {
             println!("    map.insert(CardId::{enum_name}, Card::Trainer(TrainerCard {{");
-            println!("            id: \"{}\".to_string(),", trainer_card.id);
-            println!("            name: \"{}\".to_string(),", trainer_card.name);
+            println!("            id: \"{}\",", trainer_card.id);
+            println!("            name: \"{}\",", trainer_card.name);
             println!(
-                "            effect: \"{}\".to_string(),",
+                "            effect: \"{}\",",
                 trainer_card.effect
             );
             println!(
-                "            rarity: \"{}\".to_string(),",
+                "            rarity: \"{}\",",
                 trainer_card.rarity
             );
             println!(
-                "            booster_pack: \"{}\".to_string(),",
+                "            booster_pack: \"{}\",",
                 trainer_card.booster_pack
             );
             println!(
@@ -290,7 +287,7 @@ fn print_card_insert(enum_name: &str, card: &Card) {
 }
 
 fn print_attacks(attacks: &[Attack]) {
-    println!("            attacks: vec![");
+    println!("            attacks: &[");
     for attack in attacks {
         println!("                Attack {{");
         println!(
@@ -298,7 +295,7 @@ fn print_attacks(attacks: &[Attack]) {
             to_rust_energy_vec(&attack.energy_required)
         );
         println!(
-            "                    title: \"{}\".to_string(),",
+            "                    title: \"{}\",",
             attack.title
         );
         println!("                    fixed_damage: {},", attack.fixed_damage);
@@ -313,14 +310,14 @@ fn print_attacks(attacks: &[Attack]) {
 
 fn to_rust_string(string: &Option<String>) -> String {
     match string {
-        Some(string) => format!("Some(\"{string}\".to_string())"),
+        Some(string) => format!("Some(\"{string}\")"),
         None => "None".to_string(),
     }
 }
 fn to_rust_ability(ability: &Option<Ability>) -> String {
     match ability {
         Some(ability) => format!(
-            "Some(Ability {{ title: \"{}\".to_string(), effect: \"{}\".to_string() }})",
+            "Some(Ability {{ title: \"{}\", effect: \"{}\" }})",
             ability.title, ability.effect
         ),
         None => "None".to_string(),
@@ -333,7 +330,7 @@ fn to_rust_energy(energy_type: Option<EnergyType>) -> String {
     }
 }
 fn to_rust_energy_vec(energy_types: &Vec<EnergyType>) -> String {
-    let mut result = "vec![".to_string();
+    let mut result = "&[".to_string();
     for energy_type in energy_types {
         result.push_str(&format!("EnergyType::{energy_type},"));
     }
@@ -360,14 +357,14 @@ fn print_attack_map(card_map: &IndexMap<String, Card>) {
     );
     println!("// but needs to be manually filled in with actual implementations.");
     println!();
-    println!("use std::collections::HashMap;");
+    println!("use crate::fast_hash::FastMap as HashMap;");
     println!("use std::sync::LazyLock;");
     println!();
     println!("use crate::{{actions::attacks::Mechanic, models::EnergyType}};");
     println!();
     println!("/// Map from attack effect text to its Mechanic.");
     println!("pub static EFFECT_MECHANIC_MAP: LazyLock<HashMap<&'static str, Mechanic>> = LazyLock::new(|| {{");
-    println!("    let mut map: HashMap<&'static str, Mechanic> = HashMap::new();");
+    println!("    let mut map: HashMap<&'static str, Mechanic> = HashMap::default();");
 
     // Sort effect texts alphabetically
     let mut sorted_effects: Vec<&String> = effect_texts.keys().collect();
@@ -434,14 +431,14 @@ fn print_ability_map(card_map: &IndexMap<String, Card>) {
     );
     println!("// but needs to be manually filled in with actual implementations.");
     println!();
-    println!("use std::collections::HashMap;");
+    println!("use crate::fast_hash::FastMap as HashMap;");
     println!("use std::sync::LazyLock;");
     println!();
     println!("use crate::actions::abilities::AbilityMechanic;");
     println!();
     println!("/// Map from ability effect text to its AbilityMechanic.");
     println!("pub static EFFECT_ABILITY_MECHANIC_MAP: LazyLock<HashMap<&'static str, AbilityMechanic>> = LazyLock::new(|| {{");
-    println!("    let mut map: HashMap<&'static str, AbilityMechanic> = HashMap::new();");
+    println!("    let mut map: HashMap<&'static str, AbilityMechanic> = HashMap::default();");
 
     // Sort effect texts alphabetically
     let mut sorted_effects: Vec<&String> = effect_texts.keys().collect();

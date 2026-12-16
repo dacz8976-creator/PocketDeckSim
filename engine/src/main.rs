@@ -9,6 +9,10 @@ use num_format::{Locale, ToFormattedString};
 use std::fs;
 
 mod cli_preflight;
+mod fast_alloc;
+
+#[global_allocator]
+static GLOBAL: fast_alloc::FastAlloc = fast_alloc::FastAlloc;
 
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]

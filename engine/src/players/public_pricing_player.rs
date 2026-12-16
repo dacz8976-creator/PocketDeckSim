@@ -348,19 +348,19 @@ mod tests {
         let play = |effect: &str| Action {
             actor: 0,
             action: SimpleAction::Play {
-                trainer_card: crate::models::TrainerCard {
+                trainer_card: crate::models::TrainerCardData {
                     id: "TEST 001".into(),
                     trainer_card_type: crate::models::TrainerType::Supporter,
                     name: "Test Supporter".into(),
                     effect: effect.into(),
                     rarity: String::new(),
                     booster_pack: String::new(),
-                },
+                }.into(),
             },
             is_stack: false,
         };
         let copycat = match crate::database::get_card_by_enum(CardId::B1225Copycat) {
-            Card::Trainer(t) => t.effect,
+            Card::Trainer(t) => t.effect.clone(),
             _ => unreachable!(),
         };
         assert!(is_audited(&copycat.to_lowercase()));

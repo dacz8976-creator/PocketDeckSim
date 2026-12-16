@@ -93,7 +93,7 @@ fn offered_attacks_on_defender_turn(state: State) -> Vec<String> {
     choices
         .into_iter()
         .filter_map(|choice| match choice.action {
-            SimpleAction::Attack(attack) => Some(attack.title),
+            SimpleAction::Attack(attack) => Some(attack.title.clone()),
             _ => None,
         })
         .collect()

@@ -3,6 +3,8 @@ mod apply_abilities_action;
 mod apply_action;
 mod apply_action_helpers;
 mod apply_attack_action;
+#[cfg(test)]
+pub(crate) use apply_attack_action::enumerate_random_damage_outcomes;
 mod apply_stadium_action;
 mod apply_trainer_action;
 pub(crate) mod attack_helpers;

@@ -47,7 +47,7 @@ impl<'de> Deserialize<'de> for PlayerObservation {
 }
 
 fn canonical_cards(cards: &mut [Card]) {
-    cards.sort_by_key(Card::get_id);
+    cards.sort_by_key(Card::id_str);
 }
 
 pub fn canonical_actions(actions: &mut [Action]) {
@@ -286,6 +286,20 @@ pub(crate) fn collect_unpriced<T>(f: impl FnOnce() -> T) -> (T, Vec<UnpricedBran
     (value, branches)
 }
 
+/// The whole-turn planner (players/turn_planner.rs) runs many searches inside one decision of `Game`'s: their unpriced
+/// branches aren't that decision's, so the recorder's stack is set aside while `f` runs.
+pub(crate) fn without_unpriced_records<T>(f: impl FnOnce() -> T) -> T {
+    struct Restore(Vec<Vec<UnpricedBranch>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let saved = std::mem::take(&mut self.0);
+            UNPRICED.with(|s| *s.borrow_mut() = saved);
+        }
+    }
+    let _restore = Restore(UNPRICED.with(|s| std::mem::take(&mut *s.borrow_mut())));
+    f()
+}
+
 pub(crate) fn current_root_action() -> Option<Action> {
     ROOT_ACTIONS.with(|roots| roots.borrow().last().cloned())
 }
@@ -315,25 +329,28 @@ pub(crate) fn mark_selected(branches: &mut [UnpricedBranch], selected: &Action) 
 }
 
 pub(crate) fn record_unpriced(action: &Action, reason: &str) {
-    let root_action = ROOT_ACTIONS.with(|roots| roots.borrow().last().cloned());
-    UNPRICED.with(|s| {
-        for branches in s.borrow_mut().iter_mut() {
-            if let Some(existing) = branches.iter_mut().find(|branch| {
-                branch.action == *action
-                    && branch.root_action == root_action
-                    && branch.reason == reason
-            }) {
-                existing.occurrences += 1;
-            } else {
-                branches.push(UnpricedBranch {
-                    action: action.clone(),
-                    root_action: root_action.clone(),
-                    reason: reason.into(),
-                    occurrences: 1,
-                    selected: false,
-                });
+    ROOT_ACTIONS.with(|roots| {
+        let roots = roots.borrow();
+        let root_action = roots.last();
+        UNPRICED.with(|s| {
+            for branches in s.borrow_mut().iter_mut() {
+                if let Some(existing) = branches.iter_mut().find(|branch| {
+                    branch.reason == reason
+                        && branch.action == *action
+                        && branch.root_action.as_ref() == root_action
+                }) {
+                    existing.occurrences += 1;
+                } else {
+                    branches.push(UnpricedBranch {
+                        action: action.clone(),
+                        root_action: root_action.cloned(),
+                        reason: reason.into(),
+                        occurrences: 1,
+                        selected: false,
+                    });
+                }
             }
-        }
+        });
     });
 }
 
@@ -457,50 +474,48 @@ fn hidden_continuation_reason_in(
             }),
         _ => false,
     };
+    // Read once per card text (`EffectTextFacts`): this runs at every node of every search.
     let text = match &action.action {
-        SimpleAction::Play { trainer_card } => trainer_card.effect.clone(),
+        SimpleAction::Play { trainer_card } => trainer_card.text_facts(),
         SimpleAction::Attack(attack) | SimpleAction::ApplyQueuedAttackDamage { attack, .. } => {
-            attack.effect.clone().unwrap_or_default()
+            attack.text_facts()
         }
         SimpleAction::UseAbility { in_play_idx } => state.in_play_pokemon[action.actor]
             [*in_play_idx]
             .as_ref()
-            .and_then(|p| p.card.get_ability())
-            .map(|a| a.effect)
+            .map(|p| p.card.ability_text_facts())
             .unwrap_or_default(),
         SimpleAction::KeepAttackCoinResults | SimpleAction::RerollAttackCoins { .. } => state
             .pending_attack_coin_choice
             .as_ref()
             .filter(|pending| pending.actor == action.actor)
-            .and_then(|pending| pending.attack.effect.clone())
+            .map(|pending| pending.attack.text_facts())
             .unwrap_or_default(),
         SimpleAction::KeepTrainerCoinResults | SimpleAction::RerollTrainerCoins { .. } => state
             .pending_trainer_coin_choice
             .as_ref()
             .filter(|pending| pending.actor == action.actor)
             .and_then(|pending| pending.route.as_ref())
-            .map(|route| route.effect_trainer().effect.clone())
+            .map(|route| route.effect_trainer().text_facts())
             .unwrap_or_default(),
         SimpleAction::ChooseMistyTarget { .. } => state
             .pending_misty_target_choice
             .as_ref()
             .filter(|pending| pending.actor == action.actor)
             .and_then(|pending| pending.route.as_ref())
-            .map(|route| route.effect_trainer().effect.clone())
+            .map(|route| route.effect_trainer().text_facts())
             .unwrap_or_default(),
-        _ => String::new(),
-    }
-    .to_lowercase();
+        _ => Default::default(),
+    };
     if !public_board_only_ability
-        && !(public_pricing && crate::players::public_pricing_player::is_audited(&text))
-        && text.contains("opponent")
-        && (text.contains("hand") || text.contains("deck"))
+        && !(public_pricing && text.audited)
+        && text.mentions_opponent
+        && (text.mentions_hand || text.mentions_deck)
         && unknown(1 - action.actor)
     {
         return Some("effect or choice depends on unrevealed opponent cards");
     }
-    if unknown(action.actor)
-        && (text.contains("hand") || text.contains("deck") || text.contains("draw"))
+    if unknown(action.actor) && (text.mentions_hand || text.mentions_deck || text.mentions_draw)
     {
         return Some("effect depends on unknown cards in the acting player's hidden zones");
     }
@@ -812,7 +827,7 @@ mod attribution_tests {
     use crate::{
         card_ids::CardId,
         database::get_card_by_enum,
-        models::Attack,
+        models::{Attack, AttackData},
         state::{
             MistySourceRoute, PendingAttackCoinChoice, PendingMistyTargetChoice,
             PendingTrainerCoinChoice, TrainerCoinEffectRoute,
@@ -891,12 +906,12 @@ mod attribution_tests {
     }
 
     fn hidden_zone_attack() -> Attack {
-        Attack {
+        AttackData {
             energy_required: Vec::new(),
             title: "Astonish".into(),
             fixed_damage: 0,
             effect: Some("Flip a coin. If heads, your opponent reveals a random card from their hand and shuffles it into their deck.".into()),
-        }
+        }.into()
     }
 
     fn pending_state() -> State {
@@ -1096,12 +1111,12 @@ mod attribution_tests {
             &after,
             &Action {
                 actor: 1,
-                action: SimpleAction::Attack(Attack {
+                action: SimpleAction::Attack(AttackData {
                     energy_required: Vec::new(),
                     title: "Hidden Swap".into(),
                     fixed_damage: 0,
                     effect: Some("Put 1 card from your deck into your hand. Then shuffle 1 card from your hand into your deck.".into()),
-                }),
+                }.into()),
                 is_stack: false,
             },
         );
@@ -1137,12 +1152,12 @@ mod attribution_tests {
             &after,
             &Action {
                 actor: 1,
-                action: SimpleAction::Attack(Attack {
+                action: SimpleAction::Attack(AttackData {
                     energy_required: Vec::new(),
                     title: "Mimic".into(),
                     fixed_damage: 0,
                     effect: Some("Shuffle your hand into your deck. Draw a card for each card in your opponent's hand.".into()),
-                }),
+                }.into()),
                 is_stack: false,
             },
         );

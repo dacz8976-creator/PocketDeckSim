@@ -2,7 +2,7 @@ use deckgym::{
     actions::{try_forecast_action, Action, SimpleAction},
     card_ids::CardId,
     database::get_card_by_enum,
-    models::{Attack, Card, EnergyType, PlayedCard, StatusCondition, TrainerCard},
+    models::{Attack, AttackData, Card, EnergyType, PlayedCard, StatusCondition, TrainerCard},
     players::{expectiminimax_player::ExpectiMiniMaxPlayer, Player, ValueFunctionPlayer},
     test_support::{attack_action, get_initialized_game_with_board},
     Deck, Game,
@@ -65,12 +65,12 @@ fn reroll(source: usize) -> Action {
 fn hidden_zone_coin_attack() -> Action {
     Action {
         actor: 0,
-        action: SimpleAction::Attack(Attack {
+        action: SimpleAction::Attack(AttackData {
             energy_required: Vec::new(),
             title: "Astonish".into(),
             fixed_damage: 0,
             effect: Some("Flip a coin. If heads, your opponent reveals a random card from their hand and shuffles it into their deck.".into()),
-        }),
+        }.into()),
         is_stack: false,
     }
 }

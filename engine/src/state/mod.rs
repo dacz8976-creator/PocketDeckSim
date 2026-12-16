@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::hash::Hash;
+use std::sync::Arc;
 
 use crate::{
     actions::abilities::AbilityMechanic,
@@ -279,7 +280,7 @@ fn all_false(flags: &[bool; 2]) -> bool {
     !flags[0] && !flags[1]
 }
 
-#[derive(Debug, Clone, Hash, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Hash, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct State {
     // Turn State
     pub winner: Option<GameOutcome>,
@@ -359,7 +360,7 @@ pub struct State {
     // Number of times each player has used each named attack during the entire game (e.g. for
     // Alcremie's "Sweets Overload": "This attack does 40 damage for each time your Pokémon used
     // Sweets Relay during this game."). Using BTreeMap to keep State hashable.
-    pub(crate) attack_name_used_count: [BTreeMap<String, u32>; 2],
+    pub(crate) attack_name_used_count: [Arc<BTreeMap<String, u32>>; 2],
     // Number of times each player's own Pokémon have been Knocked Out over the whole game (e.g.
     // for Kingambit's "Overlord's Blade": "This attack does 40 more damage for each time your
     // Pokémon have been Knocked Out during this game."). Indexed by the player who LOST the
@@ -368,6 +369,67 @@ pub struct State {
     pub(crate) own_knockouts_this_game: [u32; 2],
     // Maps turn to a vector of effects (cards) for that turn. Using BTreeMap to keep State hashable.
     turn_effects: BTreeMap<u8, Vec<TurnEffect>>,
+}
+
+// By hand and not derived, for the board: the search clones `State` at every node, and an array's
+// own `clone` moves each 170-byte slot through the stack on the way into place. A new field fails
+// to compile here until it is added, so it can't be missed.
+impl Clone for State {
+    fn clone(&self) -> Self {
+        let board = &self.in_play_pokemon;
+        Self {
+            winner: self.winner,
+            points: self.points,
+            points_gained_this_turn: self.points_gained_this_turn,
+            points_gained_during_own_last_turn: self.points_gained_during_own_last_turn,
+            turn_count: self.turn_count,
+            setup_opponent_hidden: self.setup_opponent_hidden,
+            current_player: self.current_player,
+            end_turn_pending: self.end_turn_pending,
+            move_generation_stack: self.move_generation_stack.clone(),
+            pending_attack_coin_choice: self.pending_attack_coin_choice.clone(),
+            pending_misty_target_choice: self.pending_misty_target_choice.clone(),
+            pending_trainer_coin_choice: self.pending_trainer_coin_choice.clone(),
+            private_reveal_events: self.private_reveal_events.clone(),
+            public_reveal_events: self.public_reveal_events.clone(),
+            luxury_coin_resolution_events: self.luxury_coin_resolution_events.clone(),
+            energy_zone: self.energy_zone,
+            hands: [self.hands[0].clone(), self.hands[1].clone()],
+            decks: [self.decks[0].clone(), self.decks[1].clone()],
+            discard_piles: [self.discard_piles[0].clone(), self.discard_piles[1].clone()],
+            discard_energies: [self.discard_energies[0].clone(), self.discard_energies[1].clone()],
+            in_play_pokemon: [
+                [board[0][0].clone(), board[0][1].clone(), board[0][2].clone(), board[0][3].clone()],
+                [board[1][0].clone(), board[1][1].clone(), board[1][2].clone(), board[1][3].clone()],
+            ],
+            active_stadium: self.active_stadium,
+            active_stadium_owner: self.active_stadium_owner,
+            has_played_support: self.has_played_support,
+            has_retreated: self.has_retreated,
+            has_played_stadium: self.has_played_stadium,
+            has_used_stadium: self.has_used_stadium,
+            victory_star_used_this_turn: self.victory_star_used_this_turn,
+            luxury_coin_used_this_turn: self.luxury_coin_used_this_turn,
+            knocked_out_by_opponent_attack_this_turn: self.knocked_out_by_opponent_attack_this_turn,
+            knocked_out_by_opponent_attack_last_turn: self.knocked_out_by_opponent_attack_last_turn,
+            knocked_out_types_by_opponent_attack_this_turn: self.knocked_out_types_by_opponent_attack_this_turn.clone(),
+            knocked_out_types_by_opponent_attack_last_turn: self.knocked_out_types_by_opponent_attack_last_turn.clone(),
+            attack_name_used_this_turn: [
+                self.attack_name_used_this_turn[0].clone(),
+                self.attack_name_used_this_turn[1].clone(),
+            ],
+            attack_name_used_last_turn: [
+                self.attack_name_used_last_turn[0].clone(),
+                self.attack_name_used_last_turn[1].clone(),
+            ],
+            attack_name_used_count: [
+                self.attack_name_used_count[0].clone(),
+                self.attack_name_used_count[1].clone(),
+            ],
+            own_knockouts_this_game: self.own_knockouts_this_game,
+            turn_effects: self.turn_effects.clone(),
+        }
+    }
 }
 
 fn is_misty_trainer(trainer: &TrainerCard) -> bool {
@@ -615,7 +677,7 @@ impl State {
             knocked_out_types_by_opponent_attack_last_turn: Vec::new(),
             attack_name_used_this_turn: [None, None],
             attack_name_used_last_turn: [None, None],
-            attack_name_used_count: [BTreeMap::new(), BTreeMap::new()],
+            attack_name_used_count: Default::default(),
             own_knockouts_this_game: [0, 0],
             turn_effects: BTreeMap::new(),
         }
@@ -656,16 +718,10 @@ impl State {
         let starting_plains_active = is_starting_plains_active(self);
         for player in 0..2 {
             let ability_bonuses = self.ability_hp_bonuses(player);
-            // Types are resolved up-front because `pokemon_energy_types` needs `&self` while the
-            // loop below holds a `&mut` borrow of the board.
-            let energy_types: Vec<(usize, Vec<EnergyType>)> = self
-                .enumerate_in_play_pokemon(player)
-                .map(|(idx, pokemon)| (idx, self.pokemon_energy_types(pokemon)))
-                .collect();
-            for (idx, types) in energy_types {
-                let pokemon = self.in_play_pokemon[player][idx]
-                    .as_ref()
-                    .expect("Pokemon should be there, it was just enumerated");
+            for idx in 0..self.in_play_pokemon[player].len() {
+                let Some(pokemon) = self.in_play_pokemon[player][idx].as_ref() else {
+                    continue;
+                };
                 let own_energy_bonus = match get_in_play_ability_mechanic(self, pokemon) {
                     Some(AbilityMechanic::IncreaseHpPerAttachedEnergy {
                         energy_type,
@@ -683,7 +739,7 @@ impl State {
                 let bonus = own_energy_bonus
                     + ability_bonuses
                         .iter()
-                        .filter(|(bonus_type, _)| types.contains(bonus_type))
+                        .filter(|(bonus_type, _)| self.pokemon_is_type(pokemon, *bonus_type))
                         .map(|(_, amount)| *amount)
                         .sum::<u32>();
                 let pokemon = self.in_play_pokemon[player][idx]
@@ -825,7 +881,12 @@ impl State {
     /// Whether a Pokémon in play counts as `energy_type` right now (any-of). See
     /// [`Self::pokemon_energy_types`].
     pub fn pokemon_is_type(&self, pokemon: &PlayedCard, energy_type: EnergyType) -> bool {
-        self.pokemon_energy_types(pokemon).contains(&energy_type)
+        if let Some(AbilityMechanic::DualType { types }) =
+            get_in_play_ability_mechanic(self, pokemon)
+        {
+            return types.contains(&energy_type);
+        }
+        pokemon.card.is_type(energy_type)
     }
 
     /// The `IncreaseHpForTypeInPlay` bonuses `player` currently has in play, as (type, amount)
@@ -1142,7 +1203,7 @@ impl State {
     }
 
     pub(crate) fn has_pending_will_first_heads(&self) -> bool {
-        self.get_current_turn_effects()
+        self.current_turn_effects()
             .iter()
             .any(|effect| matches!(effect, TurnEffect::ForceFirstHeads))
     }
@@ -1196,6 +1257,17 @@ impl State {
             .get(&self.turn_count)
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// [`Self::get_current_turn_effects`] without the copy.
+    #[inline]
+    pub(crate) fn current_turn_effects(&self) -> &[TurnEffect] {
+        self.turn_effects.get(&self.turn_count).map_or(&[], Vec::as_slice)
+    }
+
+    /// Every scheduled effect, by turn.
+    pub(crate) fn turn_effects_by_turn(&self) -> &BTreeMap<u8, Vec<TurnEffect>> {
+        &self.turn_effects
     }
 
     pub fn enumerate_in_play_pokemon(
@@ -1608,7 +1680,7 @@ impl State {
     }
 
     pub(crate) fn record_attack_used(&mut self, player: usize, attack_name: String) {
-        *self.attack_name_used_count[player]
+        *Arc::make_mut(&mut self.attack_name_used_count[player])
             .entry(attack_name.clone())
             .or_insert(0) += 1;
         self.attack_name_used_this_turn[player] = Some(attack_name);

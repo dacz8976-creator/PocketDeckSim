@@ -55,7 +55,7 @@ pub fn generate_possible_trainer_actions(
         return cannot_play_trainer(); // No trainers on initial setup phase
     }
     let no_trainers = state
-        .get_current_turn_effects()
+        .current_turn_effects()
         .iter()
         .any(|x| matches!(x, TurnEffect::NoTrainerCards));
     if no_trainers {

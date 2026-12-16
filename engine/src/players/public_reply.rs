@@ -636,7 +636,7 @@ fn common_board_hooks_admitted(state: &State) -> Result<(), UnsupportedReason> {
             {
                 return Err(UnsupportedReason::UnsupportedHook);
             }
-            if pokemon.card.get_ability().is_some()
+            if pokemon.card.ability_ref().is_some()
                 && !matches!(
                     get_ability_mechanic(&pokemon.card),
                     Some(AbilityMechanic::RevealRandomOpponentHandCard)
@@ -683,18 +683,10 @@ fn is_canonical_giant_cape(card: &Card) -> bool {
 }
 
 fn serialized_turn_effects_are_empty(state: &State) -> bool {
-    let Ok(value) = serde_json::to_value(state) else {
-        return false;
-    };
-    value
-        .get("turn_effects")
-        .and_then(serde_json::Value::as_object)
-        .is_some_and(|turns| {
-            turns.iter().all(|(turn, effects)| {
-                turn.parse::<u8>().is_ok_and(|turn| turn < state.turn_count)
-                    || effects.as_array().is_some_and(Vec::is_empty)
-            })
-        })
+    state
+        .turn_effects_by_turn()
+        .iter()
+        .all(|(turn, effects)| *turn < state.turn_count || effects.is_empty())
 }
 
 fn serialized_turn_effects_are_only_current_retreat_discount(state: &State) -> bool {
@@ -709,23 +701,10 @@ fn serialized_turn_effects_are_only_current_retreat_discount(state: &State) -> b
         return false;
     }
 
-    let Ok(value) = serde_json::to_value(state) else {
-        return false;
-    };
-    let Some(turns) = value
-        .get("turn_effects")
-        .and_then(serde_json::Value::as_object)
-    else {
-        return false;
-    };
-    turns.iter().all(|(turn, effects)| {
-        let Some(effects) = effects.as_array() else {
-            return false;
-        };
-        turn.parse::<u8>()
-            .map(|turn| turn <= state.turn_count || effects.is_empty())
-            .unwrap_or(false)
-    })
+    state
+        .turn_effects_by_turn()
+        .iter()
+        .all(|(turn, effects)| *turn <= state.turn_count || effects.is_empty())
 }
 
 #[cfg(test)]

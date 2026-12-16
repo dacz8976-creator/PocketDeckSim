@@ -1,4 +1,5 @@
 use core::panic;
+use std::sync::LazyLock;
 use std::vec;
 
 use log::debug;
@@ -15,6 +16,7 @@ use crate::{
     },
     card_ids::CardId,
     effects::{CardEffect, DamageReductionScope, TurnEffect},
+    fast_hash::FastMap,
     hooks::retreat::{get_board_retreat_cost_at, get_current_retreat_cost_at},
     models::{Card, EnergyType, PlayedCard, TrainerCard, TrainerType, BASIC_STAGE},
     stadiums::{
@@ -679,7 +681,7 @@ fn apply_bad_dreams_damage_for_owner(darkrai_owner: usize, state: &mut State) {
 
 pub(crate) fn can_play_support(state: &State) -> bool {
     let has_modifiers = state
-        .get_current_turn_effects()
+        .current_turn_effects()
         .iter()
         .any(|x| matches!(x, TurnEffect::NoSupportCards));
 
@@ -700,7 +702,7 @@ pub(crate) fn can_play_support(state: &State) -> bool {
 
 pub(crate) fn can_play_item(state: &State) -> bool {
     let has_modifiers = state
-        .get_current_turn_effects()
+        .current_turn_effects()
         .iter()
         .any(|x| matches!(x, TurnEffect::NoItemCards));
 
@@ -875,7 +877,7 @@ fn get_ability_damage_reduction(
 pub(crate) fn has_named_pokemon_in_play(state: &State, player: usize, names: &[&str]) -> bool {
     state
         .enumerate_in_play_pokemon(player)
-        .any(|(_, pokemon)| names.contains(&pokemon.get_name().as_str()))
+        .any(|(_, pokemon)| names.contains(&pokemon.card.name_str()))
 }
 
 /// Whether `player` has Arceus or Arceus ex anywhere in play. Shared by the Arceus-conditional
@@ -890,11 +892,11 @@ fn has_arceus_in_play(state: &State, player: usize) -> bool {
 /// never enable each other.
 fn has_non_guard_unown_in_play(state: &State, player: usize) -> bool {
     state.enumerate_in_play_pokemon(player).any(|(_, pokemon)| {
-        pokemon.get_name() == "Unown"
+        pokemon.card.name_str() == "Unown"
             && has_any_in_play_ability(state, pokemon)
             && pokemon
                 .card
-                .get_ability()
+                .ability_ref()
                 .is_some_and(|ability| ability.title != "GUARD")
     })
 }
@@ -984,7 +986,7 @@ fn get_conditional_self_damage_reduction(
 pub(crate) fn has_another_pokemon_named_in_play(state: &State, player: usize, pokemon_name: &str) -> bool {
     state
         .enumerate_in_play_pokemon(player)
-        .filter(|(_, pokemon)| pokemon.get_name() == pokemon_name)
+        .filter(|(_, pokemon)| pokemon.card.name_str() == pokemon_name)
         .count()
         >= 2
 }
@@ -1124,7 +1126,7 @@ fn get_increased_turn_effect_modifiers(
 ) -> u32 {
     let attacker_energy_types = state.pokemon_energy_types(attacking_pokemon);
     state
-        .get_current_turn_effects()
+        .current_turn_effects()
         .iter()
         .map(|effect| match effect {
             TurnEffect::IncreasedDamage { amount } if is_active_to_active => *amount,
@@ -1304,6 +1306,9 @@ fn get_turn_effect_damage_reduction(
     if !is_from_active_attack || attacking_player == target_player {
         return 0;
     }
+    if state.turn_effects_by_turn().get(&turn).is_none_or(Vec::is_empty) {
+        return 0;
+    }
     let target_energy_types = state.pokemon_energy_types(target_pokemon);
     let attacker_is_ex = attacking_pokemon.card.is_ex();
     state
@@ -1367,10 +1372,16 @@ pub(crate) const DAMAGE_UNAFFECTED_BY_OPPONENT_ACTIVE_EFFECTS_EFFECT: &str =
 /// another clause — e.g. Mega Medicham ex's "Chakra Fist" (the [P]-Energy damage bonus plus this
 /// clause) — share Sawk's bypass behavior.
 pub(crate) fn attack_effect_ignores_opponent_active_effects(effect: Option<&str>) -> bool {
-    effect.is_some_and(|e| {
+    fn scan(e: &str) -> bool {
         e.contains(DAMAGE_UNAFFECTED_BY_OPPONENT_ACTIVE_EFFECTS_EFFECT)
             || e.contains(DAMAGE_UNAFFECTED_BY_WEAKNESS_OR_OPPONENT_ACTIVE_EFFECTS_EFFECT)
-    })
+    }
+    // The evaluator asks this for every hit it prices, and two substring searches cost far more
+    // than one hash, so every mapped text's answer is worked out once.
+    static MAPPED_TEXTS: LazyLock<FastMap<&'static str, bool>> = LazyLock::new(|| {
+        crate::actions::EFFECT_MECHANIC_MAP.keys().map(|e| (*e, scan(e))).collect()
+    });
+    effect.is_some_and(|e| MAPPED_TEXTS.get(e).copied().unwrap_or_else(|| scan(e)))
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1745,7 +1756,7 @@ pub(crate) fn attack_hit_back_damage(
 
 fn get_future_booster_damage_bonus(attacking_pokemon: &PlayedCard) -> u32 {
     if has_tool(attacking_pokemon, CardId::B3a070FutureBoosterEnergyCapsule)
-        && is_future_pokemon(&attacking_pokemon.get_name())
+        && is_future_pokemon(attacking_pokemon.card.name_str())
     {
         debug!("Future Booster Energy Capsule: Increasing damage by 20");
         return 20 * tool_count(attacking_pokemon, CardId::B3a070FutureBoosterEnergyCapsule);
@@ -1761,7 +1772,7 @@ fn get_future_booster_damage_bonus(attacking_pokemon: &PlayedCard) -> u32 {
 /// active-to-active damage and adds it before Weakness, as Future Booster and Beastite.
 fn get_light_ball_damage_bonus(attacking_pokemon: &PlayedCard) -> u32 {
     if has_tool(attacking_pokemon, CardId::C1124LightBall)
-        && attacking_pokemon.get_name() == "Pikachu ex"
+        && attacking_pokemon.card.name_str() == "Pikachu ex"
     {
         debug!("Light Ball: Increasing damage by 30");
         return 30 * tool_count(attacking_pokemon, CardId::C1124LightBall);
@@ -1781,7 +1792,7 @@ fn get_beastite_damage_bonus(
     attacking_pokemon: &PlayedCard,
 ) -> u32 {
     if has_tool(attacking_pokemon, CardId::A3a066Beastite)
-        && is_ultra_beast(&attacking_pokemon.get_name())
+        && is_ultra_beast(attacking_pokemon.card.name_str())
     {
         let bonus = 10 * state.points[attacking_player] as u32 * tool_count(attacking_pokemon, CardId::A3a066Beastite);
         debug!("Beastite: Increasing damage by {bonus}");
@@ -1794,7 +1805,7 @@ fn get_beastite_damage_bonus(
 /// by cards like Drayden.
 pub(crate) fn get_extra_random_spread_hits(state: &State, attack_name: &str) -> usize {
     state
-        .get_current_turn_effects()
+        .current_turn_effects()
         .iter()
         .filter_map(|effect| match effect {
             TurnEffect::ExtraRandomSpreadHits {
@@ -2361,11 +2372,11 @@ pub(crate) fn modify_damage(
 /// never enable each other.
 fn has_non_power_unown_in_play(state: &State, player: usize) -> bool {
     state.enumerate_in_play_pokemon(player).any(|(_, pokemon)| {
-        pokemon.get_name() == "Unown"
+        pokemon.card.name_str() == "Unown"
             && has_any_in_play_ability(state, pokemon)
             && pokemon
                 .card
-                .get_ability()
+                .ability_ref()
                 .is_some_and(|ability| ability.title != "POWER")
     })
 }
@@ -2468,7 +2479,7 @@ pub(crate) fn get_attack_cost(
     if let Some(active) = &state.in_play_pokemon[attacking_player][0] {
         let active_name = active.get_name();
         let reduction: usize = state
-            .get_current_turn_effects()
+            .current_turn_effects()
             .iter()
             .filter_map(|e| {
                 if let TurnEffect::ReducedAttackCostForSpecificPokemon {
@@ -2560,7 +2571,45 @@ pub(crate) fn contains_energy(
     state: &State,
     player: usize,
 ) -> bool {
-    energy_missing(pokemon, cost, state, player).is_empty()
+    energy_missing_count(pokemon, cost, state, player) == 0
+}
+
+/// `pokemon`'s attached Energy by type, as `PlayedCard::get_effective_attached_energy` would list
+/// it, and how many that is.
+#[inline]
+fn attached_energy_by_type(pokemon: &PlayedCard, state: &State, player: usize) -> ([usize; 10], usize) {
+    let double_grass = pokemon.attached_energy.contains(&EnergyType::Grass)
+        && pokemon.has_double_grass(state, player);
+    let mut attached = [0usize; 10];
+    let mut total = 0;
+    for energy in &pokemon.attached_energy {
+        let copies = if double_grass && *energy == EnergyType::Grass { 2 } else { 1 };
+        attached[*energy as usize] += copies;
+        total += copies;
+    }
+    (attached, total)
+}
+
+/// [`energy_missing`]`.len()` without the list: the evaluator asks this for every attack it looks at.
+pub(crate) fn energy_missing_count(
+    pokemon: &PlayedCard,
+    cost: &[EnergyType],
+    state: &State,
+    player: usize,
+) -> usize {
+    let (mut attached, mut left) = attached_energy_by_type(pokemon, state, player);
+    let (mut missing, mut colorless_cost) = (0usize, 0usize);
+    for energy in cost {
+        if *energy == EnergyType::Colorless {
+            colorless_cost += 1;
+        } else if attached[*energy as usize] > 0 {
+            attached[*energy as usize] -= 1;
+            left -= 1;
+        } else {
+            missing += 1;
+        }
+    }
+    missing + colorless_cost.saturating_sub(left)
 }
 
 pub(crate) fn energy_missing(
@@ -2569,26 +2618,26 @@ pub(crate) fn energy_missing(
     state: &State,
     player: usize,
 ) -> Vec<EnergyType> {
-    let mut energy_missing = vec![];
-    let mut effective_attached = pokemon.get_effective_attached_energy(state, player);
+    let (mut attached, mut left) = attached_energy_by_type(pokemon, state, player);
 
     // First try to match the non-colorless energy
-    let non_colorless_cost = cost.iter().filter(|x| **x != EnergyType::Colorless);
-    for energy in non_colorless_cost {
-        let index = effective_attached.iter().position(|x| *x == *energy);
-        if let Some(i) = index {
-            effective_attached.remove(i);
+    let mut energy_missing = Vec::new();
+    let mut colorless_cost = 0usize;
+    for energy in cost {
+        if *energy == EnergyType::Colorless {
+            colorless_cost += 1;
+        } else if attached[*energy as usize] > 0 {
+            attached[*energy as usize] -= 1;
+            left -= 1;
         } else {
             energy_missing.push(*energy);
         }
     }
     // If all non-colorless energy is satisfied, check if there are enough colorless energy
     // with what is left
-    let colorless_cost = cost.iter().filter(|x| **x == EnergyType::Colorless);
-    let colorless_missing = colorless_cost
-        .count()
-        .saturating_sub(effective_attached.len());
-    energy_missing.extend(vec![EnergyType::Colorless; colorless_missing]);
+    for _ in 0..colorless_cost.saturating_sub(left) {
+        energy_missing.push(EnergyType::Colorless);
+    }
     energy_missing
 }
 
@@ -4128,5 +4177,66 @@ mod on_bench_from_hand_turn_guard_tests {
         assert!(bench_poltchageist(board(0, 0, true), 0).move_generation_stack.is_empty());
         // On its turn but with nothing to heal: no offer (the existing worth-offering check).
         assert!(bench_poltchageist(board(3, 0, false), 0).move_generation_stack.is_empty());
+    }
+}
+
+/// `energy_missing` counts by type; this is the list version it replaced, and they must agree.
+#[cfg(test)]
+mod energy_missing_tests {
+    use super::*;
+    use crate::card_ids::CardId;
+    use rand::{rngs::StdRng, Rng, SeedableRng};
+
+    fn by_list(pokemon: &PlayedCard, cost: &[EnergyType], state: &State, player: usize) -> Vec<EnergyType> {
+        let mut energy_missing = vec![];
+        let mut effective_attached = pokemon.get_effective_attached_energy(state, player);
+        for energy in cost.iter().filter(|x| **x != EnergyType::Colorless) {
+            if let Some(i) = effective_attached.iter().position(|x| *x == *energy) {
+                effective_attached.remove(i);
+            } else {
+                energy_missing.push(*energy);
+            }
+        }
+        let colorless = cost.iter().filter(|x| **x == EnergyType::Colorless).count();
+        energy_missing.extend(vec![EnergyType::Colorless; colorless.saturating_sub(effective_attached.len())]);
+        energy_missing
+    }
+
+    #[test]
+    fn agrees_with_the_list_version_with_and_without_jungle_totem() {
+        const TYPES: [EnergyType; 6] = [
+            EnergyType::Grass,
+            EnergyType::Fire,
+            EnergyType::Water,
+            EnergyType::Psychic,
+            EnergyType::Darkness,
+            EnergyType::Colorless,
+        ];
+        let mut rng = StdRng::seed_from_u64(7);
+        // Tangela-like Grass holder beside a Serperior (Grass counts double), and a Fire holder without one.
+        for (holder_id, with_serperior) in
+            [(CardId::A1001Bulbasaur, true), (CardId::A1001Bulbasaur, false), (CardId::A1033Charmander, true)]
+        {
+            for _ in 0..3000 {
+                let mut state = State::default();
+                let attached: Vec<EnergyType> =
+                    (0..rng.gen_range(0..6)).map(|_| TYPES[rng.gen_range(0..TYPES.len())]).collect();
+                let cost: Vec<EnergyType> =
+                    (0..rng.gen_range(0..6)).map(|_| TYPES[rng.gen_range(0..TYPES.len())]).collect();
+                let holder = PlayedCard::from_id(holder_id).with_energy(attached);
+                state.in_play_pokemon[0][0] = Some(holder.clone());
+                if with_serperior {
+                    state.in_play_pokemon[0][1] = Some(PlayedCard::from_id(CardId::A1a006Serperior));
+                }
+                let expected = by_list(&holder, &cost, &state, 0);
+                assert_eq!(
+                    energy_missing(&holder, &cost, &state, 0),
+                    expected,
+                    "attached {:?}, cost {cost:?}",
+                    holder.attached_energy
+                );
+                assert_eq!(energy_missing_count(&holder, &cost, &state, 0), expected.len());
+            }
+        }
     }
 }

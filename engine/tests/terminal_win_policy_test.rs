@@ -1,7 +1,7 @@
 //! Outcome utility and action-efficiency regressions. The Arceus hand comes from
 //! the owner Auto recording20260907_025604000_iOS.MP4; hidden zones remain synthetic.
 use deckgym::{actions::{try_forecast_action,Action,SimpleAction},card_ids::CardId,
- database::get_card_by_enum,effects::CardEffect,models::{Attack,Card,EnergyType,PlayedCard},
+ database::get_card_by_enum,effects::CardEffect,models::{Attack,AttackData,Card,EnergyType,PlayedCard},
  observation::{canonical_actions,PlayerObservation,RevealedKnowledge},
  players::{public_baseline_value_function,public_effect_value_function,public_clock_effect_value_function,
  ExpectiMiniMaxPlayer,Player,ValueFunctionParams},state::GameOutcome,test_support::attack_action,Deck,State};
@@ -80,8 +80,8 @@ fn immediate_win_precedes_spare_energy_and_tool_placement() {
 fn possible_coin_win_does_not_displace_certain_attack_win() {
  let mut attacker=PlayedCard::from_id(CardId::A1198Farfetchd).with_energy(vec![EnergyType::Water]);
  // Synthetic two-attack card isolates choice quality without claiming a real printing.
- let safe=Attack{energy_required:vec![EnergyType::Colorless],title:"Certain knockout".into(),fixed_damage:40,effect:None};
- let risky=Attack{energy_required:vec![EnergyType::Colorless],title:"Coin knockout".into(),fixed_damage:80,effect:Some("Flip a coin. If tails, this attack does nothing.".into())};
+ let safe:Attack=AttackData{energy_required:vec![EnergyType::Colorless],title:"Certain knockout".into(),fixed_damage:40,effect:None}.into();
+ let risky:Attack=AttackData{energy_required:vec![EnergyType::Colorless],title:"Coin knockout".into(),fixed_damage:80,effect:Some("Flip a coin. If tails, this attack does nothing.".into())}.into();
  if let Card::Pokemon(ref mut p)=attacker.card {p.attacks=vec![safe.clone(),risky.clone()];}
  let mut s=board(vec![attacker],vec![PlayedCard::from_id(CardId::A1001Bulbasaur).with_remaining_hp(30),PlayedCard::from_id(CardId::A1001Bulbasaur)]);s.points=[2,2];
  let risk=Action{actor:0,action:SimpleAction::Attack(risky),is_stack:false};

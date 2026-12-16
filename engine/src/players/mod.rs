@@ -11,10 +11,17 @@ pub mod protocol_player;
 mod fuel_credit;
 mod mcts_player;
 mod opening_class;
+pub mod playout_player;
+mod playout_pool;
 mod random_player;
 pub mod s42_probe;
+pub mod deck_plan;
+pub mod turn_planner;
 mod value_function_player;
 pub mod value_functions;
+pub mod vn_features;
+pub mod vn_model;
+pub mod vn_search;
 mod weighted_random_player;
 
 pub use attach_attack_player::AttachAttackPlayer;
@@ -213,8 +220,30 @@ pub enum PlayerCode {
     /// Antiquity) in kta's threat clock for both sides (rl/results/trainer_pricing_2026-09-28/REGISTRATION_DRAFT.md,
     /// registered Sept 29, re-issued on kta by Amendment 1, Sept 30; value_functions::public_clock_effect_km_value_function).
     KM { max_depth: usize },
+    /// 'vn<N>', 'vnb<N>', 'vnc<N>' (big-swings sprint): km's search, public pricing included, with a trained model
+    /// at the leaves in place of km's evaluator (vn_model.rs, vn_features.rs). `slot` picks the model: VN_MODEL or the
+    /// embedded one, VN_MODEL_B, VN_MODEL_C. The 'b' and 'c' codes exist so generations can play each other.
+    VNet { max_depth: usize, slot: usize },
+    /// 'vns<K>_<N>': 'vn<N>' with its root scores averaged over K samples of its own deck order (vn_model.rs).
+    VNetSamples { max_depth: usize, samples: usize },
+    /// 'vnw<w1>_<w2>_...' (also 'vnbw', 'vncw'): the trained model with vn's selective search (vn_search.rs): every
+    /// root action, then the best w1, then the best w2, and so on, so one more action deep per number.
+    /// 'vnt...' (also 'vnbt', 'vnct') is the same with every leaf a turn boundary: a line out of depth ends the turn.
+    VNetWide { widths: Vec<usize>, slot: usize, end_turn_leaves: bool },
+    /// 'kz<N>' or 'kz<N>@<config path>' (big swings sprint, Nov 5 2026; an experiment): km's search with an evaluator that
+    /// reads all its weights and switches from a JSON config, the path here or the file named by KZ_CONFIG, else km's
+    /// settings (value_functions::kz_eval). With km's config it plays km's games.
+    KZ { max_depth: usize, config: Option<String> },
     /// A protocol bot subprocess (see protocol_player); built only by `deckgym simulate --bot-a/--bot-b`.
     Proto { command: String, timeout_ms: u64, log: Option<String> },
+    /// 'kx<N>[_r<R>][_c<cap>][_z<z>][_lab|_real][_t<s>][_trace]': the play-out chooser on top of km<N> (branch
+    /// claude/playout-pilot, Oct 2; DESIGN.md sections 5 and 9; playout_player.rs). Every distinct legal move, up to a cap,
+    /// played out R times with km<N> on both sides from states sampled from its own observation; km<N>'s move kept within
+    /// the noise.
+    KX { params: playout_player::PlayoutParams },
+    /// 'wt[_w<worlds>][_n<cap>][_b<branches>][_r<km depth>][_h<turns>][_k<classes>][_s<halvings>][_a<setup play-outs>][_m<0|1|2>][_z<z>][_e<evaluator>][_p1][_stats][_trace][@<kz config>]': the
+    /// whole-turn planner (sprint track wt; turn_planner.rs). Never handed the opponent's list.
+    WT { params: turn_planner::TurnPlanParams },
 }
 /// Custom parser function enforcing case-insensitivity
 pub fn parse_player_code(s: &str) -> Result<PlayerCode, String> {
@@ -282,6 +311,33 @@ pub fn parse_player_code(s: &str) -> Result<PlayerCode, String> {
             }
             return Err(format!("Invalid player code: {s}. Use '{prefix}<number>', e.g. '{prefix}3'"));
         }
+    }
+    // 'wt...' (see PlayerCode::WT): the whole-turn planner. No other code starts with 'wt'.
+    if lower.starts_with("wt") {
+        // A kz config path after '@' keeps its case.
+        let (head, config) = match s.split_once('@') {
+            Some((head, config)) => (head.to_ascii_lowercase(), Some(config)),
+            None => (lower.clone(), None),
+        };
+        return turn_planner::TurnPlanParams::parse(&head[2..], config).map(|params| PlayerCode::WT { params });
+    }
+    // 'kx<N>...' (see PlayerCode::KX): the play-out chooser. No other code starts with 'kx'.
+    if let Some(rest) = lower.strip_prefix("kx") {
+        return playout_player::PlayoutParams::parse(rest).map(|params| PlayerCode::KX { params });
+    }
+    // 'kz<N>[@<config path>]' (see PlayerCode::KZ). Before 'k<N>', which would reject it. No other code starts with 'kz'.
+    // The path keeps its case, so it comes from `s`. The file is read here, so a bad config stops the run before it starts.
+    if lower.starts_with("kz") {
+        let (code, path) = match s.split_once('@') {
+            Some((code, path)) => (code.to_ascii_lowercase(), Some(path.to_string())),
+            None => (lower.clone(), None),
+        };
+        let max_depth = code
+            .strip_prefix("kz")
+            .and_then(|depth| depth.parse::<usize>().ok())
+            .ok_or_else(|| format!("Invalid player code: {s}. Use 'kz<number>' or 'kz<number>@<config path>', e.g. 'kz3'"))?;
+        value_functions::kz_eval::load_config(path.as_deref()).map_err(|error| format!("player code {s}: {error}"))?;
+        return Ok(PlayerCode::KZ { max_depth, config: path });
     }
     // 'km<N>' (see PlayerCode::KM): kta + N2. Before 'k<N>', which would reject it. No other code starts with 'km'.
     if let Some(depth) = lower.strip_prefix("km") {
@@ -377,6 +433,34 @@ pub fn parse_player_code(s: &str) -> Result<PlayerCode, String> {
         return Err(format!(
             "Invalid player code: {s}. Use 'k<number>', e.g. 'k3'"
         ));
+    }
+    // 'vns<K>_<N>' (see PlayerCode::VNetSamples). Before 'vn<N>'.
+    if let Some(rest) = lower.strip_prefix("vns") {
+        let parsed = rest.split_once('_').and_then(|(k, d)| Some((k.parse::<usize>().ok()?, d.parse::<usize>().ok()?)));
+        return parsed
+            .filter(|(k, d)| *k > 0 && *d > 0)
+            .map(|(samples, max_depth)| PlayerCode::VNetSamples { max_depth, samples })
+            .ok_or_else(|| format!("Invalid player code: {s}. Use 'vns<samples>_<depth>', e.g. 'vns4_3'"));
+    }
+    // 'vnw...', 'vnbw...', 'vncw...' (see PlayerCode::VNetWide). Before 'vn<N>'.
+    for (prefix, slot, end_turn_leaves) in [("vnbw", 1usize, false), ("vncw", 2, false), ("vnw", 0, false), ("vnbt", 1, true), ("vnct", 2, true), ("vnt", 0, true)] {
+        if let Some(rest) = lower.strip_prefix(prefix) {
+            let widths: Result<Vec<usize>, _> = rest.split('_').map(str::parse::<usize>).collect();
+            return widths
+                .ok()
+                .filter(|w| w.iter().all(|v| *v > 0))
+                .map(|widths| PlayerCode::VNetWide { widths, slot, end_turn_leaves })
+                .ok_or_else(|| format!("Invalid player code: {s}. Use '{prefix}3_2', with one positive width per ply"));
+        }
+    }
+    // 'vn<N>', 'vnb<N>', 'vnc<N>' (see PlayerCode::VNet). Before 'v<N>', which would reject them.
+    for (prefix, slot) in [("vnb", 1usize), ("vnc", 2), ("vn", 0)] {
+        if let Some(depth) = lower.strip_prefix(prefix) {
+            if let Ok(max_depth) = depth.parse::<usize>() {
+                return Ok(PlayerCode::VNet { max_depth, slot });
+            }
+            return Err(format!("Invalid player code: {s}. Use '{prefix}<number>', e.g. '{prefix}3'"));
+        }
     }
     // s118. 'v<N>' = 'p<N>' with ONLY the s115 Pokemon-value term. Bare 'v' is still the
     // ValueFunctionPlayer and is handled by the match below (len == 1 fails this guard).
@@ -496,6 +580,8 @@ fn get_player(deck: Deck, opponent_deck: &Deck, player: &PlayerCode) -> Box<dyn 
         PlayerCode::Jev => Box::new(JevPlayer::new(deck)),
         PlayerCode::Proto { command, timeout_ms, log } => Box::new(ProtocolPlayer::new(deck, command.clone(), std::time::Duration::from_millis(*timeout_ms), log.as_ref().map(std::path::PathBuf::from))),
         PlayerCode::AA => Box::new(AttachAttackPlayer { deck }),
+        PlayerCode::KX { params } => Box::new(playout_player::PlayoutPlayer::new(deck, opponent_deck.clone(), params.clone())),
+        PlayerCode::WT { params } => Box::new(turn_planner::TurnPlanner::new(deck, params.clone())),
         PlayerCode::ET => Box::new(EndTurnPlayer { deck }),
         PlayerCode::R => Box::new(RandomPlayer { deck }),
         PlayerCode::H => Box::new(HumanPlayer { deck }),
@@ -610,6 +696,37 @@ fn get_player(deck: Deck, opponent_deck: &Deck, player: &PlayerCode) -> Box<dyn 
             consistent_horizon: true,
             soft_opponent: true,
         }),
+        // The KM arm's search and wrapper, field for field, with the trained model at the leaves.
+        PlayerCode::VNet { max_depth, slot } => Box::new(PublicPricingPlayer {
+            search: ExpectiMiniMaxPlayer {
+                deck,
+                max_depth: *max_depth,
+                write_debug_trees: false,
+                value_function: vn_model::vn_value_function(vn_model::model_for_slot(*slot)),
+                opponent_ply: 0,
+                consistent_horizon: false,
+                soft_opponent: false,
+            },
+        }),
+        PlayerCode::VNetSamples { max_depth, samples } => Box::new(vn_model::MultiSamplePlayer {
+            search: ExpectiMiniMaxPlayer {
+                deck,
+                max_depth: *max_depth,
+                write_debug_trees: false,
+                value_function: vn_model::vn_value_function(vn_model::model_for_slot(0)),
+                opponent_ply: 0,
+                consistent_horizon: false,
+                soft_opponent: false,
+            },
+            samples: *samples,
+        }),
+        PlayerCode::VNetWide { widths, slot, end_turn_leaves } => Box::new(vn_search::VnSearchPlayer {
+            deck,
+            widths: widths.clone(),
+            end_turn_leaves: *end_turn_leaves,
+            root_noise: 0.0,
+            value_function: vn_model::vn_value_function(vn_model::model_for_slot(*slot)),
+        }),
         PlayerCode::ER => Box::new(EvolutionRusherPlayer { deck }),
         PlayerCode::B { max_depth, opponent_ply, samples } => Box::new(ListAwarePlayer {
             search: ExpectiMiniMaxPlayer {
@@ -672,6 +789,12 @@ fn get_player(deck: Deck, opponent_deck: &Deck, player: &PlayerCode) -> Box<dyn 
                 soft_opponent: false,
             },
         }),
+        // km's search with the evaluator its config sets; nothing else differs. parse_player_code has already loaded it.
+        PlayerCode::KZ { max_depth, config } => {
+            let eval = value_functions::kz_eval::load_config(config.as_deref())
+                .unwrap_or_else(|error| panic!("kz config: {error}"));
+            Box::new(value_functions::kz_eval::kz_player(deck, *max_depth, eval))
+        }
         // The KP arm with an opening-Active value function in place of k's; nothing else differs.
         PlayerCode::KOA { max_depth }
         | PlayerCode::KOB { max_depth }
@@ -919,6 +1042,15 @@ mod s42_tier_parse_tests {
     }
 
     #[test]
+    fn kz_parses_before_k() {
+        assert_eq!(parse_player_code("kz3").unwrap(), PlayerCode::KZ { max_depth: 3, config: None });
+        assert_eq!(parse_player_code("KZ5").unwrap(), PlayerCode::KZ { max_depth: 5, config: None });
+        for bad in ["kz", "kzx", "kz3x", "kz@nothing", "kz3@/no/such/file.json"] {
+            assert!(parse_player_code(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn km_parses_before_k_and_nothing_else_moves() {
         // km on kta (rl/results/trainer_pricing_2026-09-28/REGISTRATION_DRAFT.md, section 4.1, Amendment 1 (c) 3.2):
         // 'km<N>' before 'k<N>'.
@@ -956,8 +1088,29 @@ mod s42_tier_parse_tests {
             SearchFlags::default(),
             SearchFlags {
                 consistent_horizon: false,
-                soft_opponent: false
+                soft_opponent: false,
+                light_nodes: false
             }
         );
     }
 }
+
+
+/// The `VNet` player (`PlayerCode::VNet` slot 0) with the trained evaluator's random-target switch on, for the whole-turn
+/// planner's `_q1` play-ons. Field for field the `VNet` arm of [`get_player`], with `vn_value_function_ex(.., true)`.
+pub fn vn_net_player_spread(deck: Deck, max_depth: usize) -> Box<dyn Player> {
+    Box::new(PublicPricingPlayer {
+        search: ExpectiMiniMaxPlayer {
+            deck,
+            max_depth,
+            write_debug_trees: false,
+            value_function: vn_model::vn_value_function_ex(vn_model::model_for_slot(0), true),
+            opponent_ply: 0,
+            consistent_horizon: false,
+            soft_opponent: false,
+        },
+    })
+}
+
+#[cfg(test)]
+mod random_target_tests;

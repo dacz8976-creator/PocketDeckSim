@@ -119,7 +119,7 @@ fn forecast_pokemon_checkup(state: &State) -> (Probabilities, Mutations) {
             }
         })]);
     }
-    let (probabilities, phases) = forecast_checkup_phase(&preview);
+    let (probabilities, phases) = checkup_phase_from(preview);
     let mutations = phases.into_iter().map(|phase| -> Mutation {
         Box::new(move |rng, state, action| {
             on_end_turn(action.actor, state);
@@ -130,8 +130,11 @@ fn forecast_pokemon_checkup(state: &State) -> (Probabilities, Mutations) {
 }
 
 pub(crate) fn forecast_checkup_phase(state: &State) -> (Probabilities, Mutations) {
-    let next_player = 1 - state.current_player;
-    let preview_state = state.clone();
+    checkup_phase_from(state.clone())
+}
+
+fn checkup_phase_from(preview_state: State) -> (Probabilities, Mutations) {
+    let next_player = 1 - preview_state.current_player;
     let checkup_targets = collect_checkup_targets(&preview_state);
 
     // Get all binary vectors representing the possible outcomes.
@@ -143,8 +146,15 @@ pub(crate) fn forecast_checkup_phase(state: &State) -> (Probabilities, Mutations
 
     let mut probabilities = Vec::with_capacity(outcome_ids.len());
     let mut outcomes: Mutations = Vec::with_capacity(outcome_ids.len());
-    for outcome in outcome_ids {
-        let mut preview_after_checkup = preview_state.clone();
+    // The last outcome (usually the only one: no coins) takes the preview itself.
+    let outcome_count = outcome_ids.len();
+    let mut preview_left = Some(preview_state);
+    for (index, outcome) in outcome_ids.into_iter().enumerate() {
+        let mut preview_after_checkup = if index + 1 == outcome_count {
+            preview_left.take().expect("the last outcome takes the preview")
+        } else {
+            preview_left.clone().expect("the last outcome takes the preview")
+        };
         if !preview_after_checkup.is_game_over() {
             apply_pokemon_checkup(&mut preview_after_checkup, &checkup_targets, &outcome);
         }
@@ -871,7 +881,7 @@ fn is_iris_bonus_active(
         return false;
     }
     let has_iris_effect = state
-        .get_current_turn_effects()
+        .current_turn_effects()
         .iter()
         .any(|e| matches!(e, TurnEffect::BonusPointForHaxorusActiveKO));
     if !has_iris_effect {

@@ -102,18 +102,29 @@ static LIGHT_BALL_EFFECT: LazyLock<String> =
 
 pub fn tool_effects_equal(trainer_card: &TrainerCard, reference_tool_id: CardId) -> bool {
     ensure_tool_trainer(trainer_card);
-    trainer_card.effect == tool_effect_text_from_card_id(reference_tool_id)
+    let reference_card = get_card_by_enum(reference_tool_id);
+    trainer_card.effect_id() == ensure_tool_card(&reference_card).effect_id()
 }
 
+#[inline]
 pub fn has_tool(played_card: &PlayedCard, reference_tool_id: CardId) -> bool {
     tool_count(played_card, reference_tool_id) > 0
 }
 
 /// Count mechanically matching Tools, including different printings and duplicate copies.
+#[inline]
 pub fn tool_count(played_card: &PlayedCard, reference_tool_id: CardId) -> u32 {
-    let reference_effect = tool_effect_text_from_card_id(reference_tool_id);
+    if played_card.attached_tools.is_empty() {
+        return 0;
+    }
+    attached_tool_count(played_card, reference_tool_id)
+}
+
+fn attached_tool_count(played_card: &PlayedCard, reference_tool_id: CardId) -> u32 {
+    let reference_card = get_card_by_enum(reference_tool_id);
+    let reference_effect = ensure_tool_card(&reference_card).effect_id();
     played_card.attached_tools.iter()
-        .filter(|tool| ensure_tool_card(tool).effect == reference_effect)
+        .filter(|tool| ensure_tool_card(tool).effect_id() == reference_effect)
         .count() as u32
 }
 

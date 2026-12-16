@@ -211,7 +211,7 @@ fn test_genome_converter_y_requires_mega_mewtwo_y_ex_active() {
 /// With `card_id` the only card in hand: whether it is offered as a play.
 fn offered(game: &mut deckgym::Game<'static>, card_id: CardId) -> bool {
     give_card(game, card_id);
-    let id = trainer_from_id(card_id).id;
+    let id = trainer_from_id(card_id).id.clone();
     let (_, actions) = game.get_state_clone().generate_possible_actions();
     actions
         .iter()

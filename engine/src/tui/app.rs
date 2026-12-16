@@ -510,7 +510,7 @@ mod tests {
     use super::sort_actions_for_tui;
     use crate::{
         actions::{Action, SimpleAction},
-        models::{Attack, Card, EnergyType, PokemonCard, TrainerCard, TrainerType},
+        models::{AttackData, Card, EnergyType, PokemonCardData, TrainerCardData, TrainerType},
     };
 
     fn action(action: SimpleAction) -> Action {
@@ -522,7 +522,7 @@ mod tests {
     }
 
     fn test_pokemon(name: &str) -> Card {
-        Card::Pokemon(PokemonCard {
+        Card::Pokemon(PokemonCardData {
             id: format!("test-{name}"),
             name: name.to_string(),
             stage: 0,
@@ -536,7 +536,7 @@ mod tests {
             retreat_cost: vec![],
             rarity: String::new(),
             booster_pack: String::new(),
-        })
+        }.into())
     }
 
     #[test]
@@ -544,25 +544,25 @@ mod tests {
         let mut actions = vec![
             action(SimpleAction::EndTurn),
             action(SimpleAction::Retreat(1)),
-            action(SimpleAction::Attack(Attack {
+            action(SimpleAction::Attack(AttackData {
                 energy_required: vec![],
                 title: "Test Attack".to_string(),
                 fixed_damage: 0,
                 effect: None,
-            })),
+            }.into())),
             action(SimpleAction::Attach {
                 attachments: vec![],
                 is_turn_energy: true,
             }),
             action(SimpleAction::Play {
-                trainer_card: TrainerCard {
+                trainer_card: TrainerCardData {
                     id: "potion".to_string(),
                     trainer_card_type: TrainerType::Item,
                     name: "Potion".to_string(),
                     effect: String::new(),
                     rarity: String::new(),
                     booster_pack: String::new(),
-                },
+                }.into(),
             }),
             action(SimpleAction::Evolve {
                 evolution: test_pokemon("Ivysaur"),

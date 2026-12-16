@@ -110,7 +110,7 @@ fn attack_after_iris(attacker: CardId, opponent: Vec<PlayedCard>, iris: Option<C
     assert_eq!(game.get_state_clone().points, [0, 0]);
 
     if let Some(iris) = iris {
-        let iris_id = trainer_from_id(iris).id;
+        let iris_id = trainer_from_id(iris).id.clone();
         let (actor, actions) = game.get_state_clone().generate_possible_actions();
         assert_eq!(actor, 0);
         let play_iris = actions

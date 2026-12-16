@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use strum::IntoEnumIterator;
@@ -6,13 +5,14 @@ use strum::IntoEnumIterator;
 use crate::{
     card_ids::CardId,
     database::get_card_by_enum,
+    fast_hash::FastMap as HashMap,
     hooks::get_stage,
     models::{Card, PlayedCard},
 };
 
 /// Pre-computed lookup table: Basic Pokemon Name -> Vec<Stage 1 Pokemon Names>
 static STAGE1_LOOKUP: LazyLock<HashMap<String, Vec<String>>> = LazyLock::new(|| {
-    let mut lookup: HashMap<String, Vec<String>> = HashMap::new();
+    let mut lookup: HashMap<String, Vec<String>> = HashMap::default();
 
     for id in CardId::iter() {
         let card = get_card_by_enum(id);
@@ -33,7 +33,7 @@ static STAGE1_LOOKUP: LazyLock<HashMap<String, Vec<String>>> = LazyLock::new(|| 
 
 /// Pre-computed lookup table: Stage 1 Pokemon Name -> Vec<Stage 2 Pokemon Names>
 static STAGE2_LOOKUP: LazyLock<HashMap<String, Vec<String>>> = LazyLock::new(|| {
-    let mut lookup: HashMap<String, Vec<String>> = HashMap::new();
+    let mut lookup: HashMap<String, Vec<String>> = HashMap::default();
 
     for id in CardId::iter() {
         let card = get_card_by_enum(id);
@@ -55,17 +55,17 @@ static STAGE2_LOOKUP: LazyLock<HashMap<String, Vec<String>>> = LazyLock::new(|| 
 /// Pre-computed lookup table: (Basic Pokemon Name, Stage 2 Pokemon Name) -> is valid Rare Candy evolution
 /// This is computed once at startup and cached for O(1) lookups.
 static RARE_CANDY_LOOKUP: LazyLock<HashMap<(String, String), bool>> = LazyLock::new(|| {
-    let mut lookup = HashMap::new();
+    let mut lookup = HashMap::default();
 
     // Build a map of Stage 1 Pokemon: name -> evolves_from
-    let mut stage1_map: HashMap<String, String> = HashMap::new();
+    let mut stage1_map: HashMap<String, String> = HashMap::default();
 
     for id in CardId::iter() {
         let card = get_card_by_enum(id);
         if let Card::Pokemon(pokemon_card) = card {
             if pokemon_card.stage == 1 {
-                if let Some(evolves_from) = pokemon_card.evolves_from {
-                    stage1_map.insert(pokemon_card.name.clone(), evolves_from);
+                if let Some(evolves_from) = &pokemon_card.evolves_from {
+                    stage1_map.insert(pokemon_card.name.clone(), evolves_from.clone());
                 }
             }
         }
@@ -119,32 +119,65 @@ pub fn can_rare_candy_evolve(stage2_card: &Card, basic_pokemon: &PlayedCard) -> 
 /// # Returns
 /// Vector of the highest stage Cards that can be evolved into. Returns the card itself if Stage 2.
 pub fn get_highest_evolutions(card: &Card, available_cards: &[Card]) -> Vec<Card> {
+    get_highest_evolutions_from(card, available_cards.iter())
+}
+
+/// What a card evolves into, by name, looked up once per card (`PokemonCard::evolutions`):
+/// the evaluator asks for every Pokémon in play at every leaf.
+pub(crate) struct EvolutionNames {
+    /// A Basic's Stage 1 names, if it has any.
+    stage1: Option<&'static Vec<String>>,
+    /// A Basic's Stage 2 names, one list per Stage 1 that has any, in the Stage 1 order; or a
+    /// Stage 1's own Stage 2 names.
+    stage2: Vec<&'static Vec<String>>,
+}
+
+pub(crate) fn evolution_names(stage: u8, name: &str) -> EvolutionNames {
+    match stage {
+        0 => {
+            let stage1 = STAGE1_LOOKUP.get(name);
+            let stage2 = stage1
+                .into_iter()
+                .flatten()
+                .filter_map(|stage1_name| STAGE2_LOOKUP.get(stage1_name))
+                .collect();
+            EvolutionNames { stage1, stage2 }
+        }
+        1 => EvolutionNames { stage1: None, stage2: STAGE2_LOOKUP.get(name).into_iter().collect() },
+        _ => EvolutionNames { stage1: None, stage2: Vec::new() },
+    }
+}
+
+/// [`get_highest_evolutions`] over any cards: a player's deck and hand, for instance, with no need to copy
+/// them into one list.
+pub(crate) fn get_highest_evolutions_from<'a>(
+    card: &Card,
+    available_cards: impl Iterator<Item = &'a Card> + Clone,
+) -> Vec<Card> {
     let Card::Pokemon(pokemon) = card else {
         return vec![];
     };
 
     let current_stage = pokemon.stage;
-    let card_name = &pokemon.name;
 
     // If already Stage 2, return the card itself
     if current_stage == 2 {
         return vec![card.clone()];
     }
 
+    let evolutions = pokemon.evolutions();
     let mut highest_evolutions = Vec::new();
 
     match current_stage {
         0 => {
             // Basic Pokemon - prefer Stage 2, fallback to Stage 1
-            if let Some(stage1_names) = STAGE1_LOOKUP.get(card_name) {
+            if let Some(stage1_names) = evolutions.stage1 {
                 // First try to find Stage 2 evolutions
-                for stage1_name in stage1_names {
-                    if let Some(stage2_names) = STAGE2_LOOKUP.get(stage1_name) {
-                        for available_card in available_cards {
-                            if let Card::Pokemon(p) = available_card {
-                                if p.stage == 2 && stage2_names.contains(&p.name) {
-                                    highest_evolutions.push(available_card.clone());
-                                }
+                for stage2_names in &evolutions.stage2 {
+                    for available_card in available_cards.clone() {
+                        if let Card::Pokemon(p) = available_card {
+                            if p.stage == 2 && stage2_names.contains(&p.name) {
+                                highest_evolutions.push(available_card.clone());
                             }
                         }
                     }
@@ -152,7 +185,7 @@ pub fn get_highest_evolutions(card: &Card, available_cards: &[Card]) -> Vec<Card
 
                 // If no Stage 2 found, look for Stage 1
                 if highest_evolutions.is_empty() {
-                    for available_card in available_cards {
+                    for available_card in available_cards.clone() {
                         if let Card::Pokemon(p) = available_card {
                             if p.stage == 1 && stage1_names.contains(&p.name) {
                                 highest_evolutions.push(available_card.clone());
@@ -164,7 +197,7 @@ pub fn get_highest_evolutions(card: &Card, available_cards: &[Card]) -> Vec<Card
         }
         1 => {
             // Stage 1 Pokemon - look for Stage 2 evolutions
-            if let Some(stage2_names) = STAGE2_LOOKUP.get(card_name) {
+            if let Some(stage2_names) = evolutions.stage2.first() {
                 for available_card in available_cards {
                     if let Card::Pokemon(p) = available_card {
                         if p.stage == 2 && stage2_names.contains(&p.name) {

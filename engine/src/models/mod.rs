@@ -1,6 +1,7 @@
 mod card;
 pub use crate::state::{has_serperior_jungle_totem, PlayedCard};
 pub use card::{
-    Ability, Attack, Card, EnergyType, PokemonCard, StatusCondition, TrainerCard, TrainerType,
-    BASIC_STAGE,
+    Ability, Attack, AttackData, Card, EnergyType, PokemonCard, PokemonCardData, StatusCondition,
+    TrainerCard, TrainerCardData, TrainerType, BASIC_STAGE,
 };
+pub(crate) use card::literals;

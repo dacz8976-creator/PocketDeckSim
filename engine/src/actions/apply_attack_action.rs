@@ -586,8 +586,7 @@ fn forecast_attack_inner(acting_player: usize, state: &State, attack: &Attack) -
     let Some(effect_text) = &attack.effect else {
         return active_damage_doutcome(attack.fixed_damage);
     };
-    let mechanic = EFFECT_MECHANIC_MAP.get(&effect_text[..]);
-    let Some(mechanic) = mechanic else {
+    let Some(mechanic) = attack.mechanic() else {
         panic!(
             "No implementation found for attack effect: {:?} on attack {:?}",
             effect_text, attack
@@ -2183,11 +2182,7 @@ where
 }
 
 fn is_copy_attack(attack: &Attack) -> bool {
-    attack
-        .effect
-        .as_deref()
-        .and_then(|effect_text| EFFECT_MECHANIC_MAP.get(effect_text))
-        .is_some_and(|mechanic| matches!(mechanic, Mechanic::CopyAttack { .. }))
+    attack.mechanic().is_some_and(|mechanic| matches!(mechanic, Mechanic::CopyAttack { .. }))
 }
 
 fn recoil_if_ko_attack(damage: u32, self_damage: u32) -> AttackOutcomes {
@@ -7188,12 +7183,12 @@ mod tests {
 
         let action = Action {
             actor: 0,
-            action: SimpleAction::Attack(crate::models::Attack {
+            action: SimpleAction::Attack(crate::models::AttackData {
                 energy_required: vec![],
                 title: String::new(),
                 fixed_damage: 0,
                 effect: None,
-            }),
+            }.into()),
             is_stack: false,
         };
 
@@ -7246,12 +7241,12 @@ mod tests {
 
         let action = Action {
             actor: 0,
-            action: SimpleAction::Attack(crate::models::Attack {
+            action: SimpleAction::Attack(crate::models::AttackData {
                 energy_required: vec![],
                 title: String::new(),
                 fixed_damage: 0,
                 effect: None,
-            }),
+            }.into()),
             is_stack: false,
         };
 
@@ -7455,12 +7450,12 @@ mod test {
         let mut state = State::default();
         let action = Action {
             actor: 0,
-            action: SimpleAction::Attack(crate::models::Attack {
+            action: SimpleAction::Attack(crate::models::AttackData {
                 energy_required: vec![],
                 title: String::new(),
                 fixed_damage: 0,
                 effect: None,
-            }),
+            }.into()),
             is_stack: false,
         };
 
@@ -7681,12 +7676,12 @@ mod test {
                 flip_until_tails_attack(0, &state, &attack, 50, 30).into_branches();
             let action = Action {
                 actor: 0,
-                action: SimpleAction::Attack(crate::models::Attack {
+                action: SimpleAction::Attack(crate::models::AttackData {
                     energy_required: vec![],
                     title: String::new(),
                     fixed_damage: 0,
                     effect: None,
-                }),
+                }.into()),
                 is_stack: false,
             };
             mutations.remove(heads)(&mut rng, &mut state, &action);
@@ -8131,12 +8126,12 @@ mod test {
         let mut state = State::default();
         let action = Action {
             actor: 0,
-            action: SimpleAction::Attack(crate::models::Attack {
+            action: SimpleAction::Attack(crate::models::AttackData {
                 energy_required: vec![],
                 title: String::new(),
                 fixed_damage: 0,
                 effect: None,
-            }),
+            }.into()),
             is_stack: false,
         };
 
@@ -8171,12 +8166,12 @@ mod test {
         let mut rng = StdRng::seed_from_u64(0);
         let action = Action {
             actor: 0,
-            action: SimpleAction::Attack(crate::models::Attack {
+            action: SimpleAction::Attack(crate::models::AttackData {
                 energy_required: vec![],
                 title: String::new(),
                 fixed_damage: 0,
                 effect: None,
-            }),
+            }.into()),
             is_stack: false,
         };
 
@@ -8227,12 +8222,12 @@ mod test {
         let mut state = State::default();
         let action = Action {
             actor: 0,
-            action: SimpleAction::Attack(crate::models::Attack {
+            action: SimpleAction::Attack(crate::models::AttackData {
                 energy_required: vec![],
                 title: String::new(),
                 fixed_damage: 0,
                 effect: None,
-            }),
+            }.into()),
             is_stack: false,
         };
 
@@ -8273,12 +8268,12 @@ mod test {
 
         let action = Action {
             actor: 0,
-            action: SimpleAction::Attack(crate::models::Attack {
+            action: SimpleAction::Attack(crate::models::AttackData {
                 energy_required: vec![],
                 title: "Hyper Whirlpool".into(),
                 fixed_damage: 70,
                 effect: None,
-            }),
+            }.into()),
             is_stack: false,
         };
         let mut mixed = protected_state(vec![
@@ -8396,12 +8391,12 @@ mod test {
         );
         let action = Action {
             actor: 0,
-            action: SimpleAction::Attack(crate::models::Attack {
+            action: SimpleAction::Attack(crate::models::AttackData {
                 energy_required: vec![],
                 title: "Hyper Whirlpool".into(),
                 fixed_damage: 70,
                 effect: None,
-            }),
+            }.into()),
             is_stack: false,
         };
         let (probabilities, mutations) = vaporeon_hyper_whirlpool(0, &state, 70).into_branches();
@@ -8473,12 +8468,12 @@ mod test {
         let (_, tail_mutation, _) = crush.pop().unwrap();
         let action = Action {
             actor: 0,
-            action: SimpleAction::Attack(crate::models::Attack {
+            action: SimpleAction::Attack(crate::models::AttackData {
                 energy_required: vec![],
                 title: "Mountain Crush".into(),
                 fixed_damage: 90,
                 effect: None,
-            }),
+            }.into()),
             is_stack: false,
         };
         let mut rng = StdRng::seed_from_u64(44);

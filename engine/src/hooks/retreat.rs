@@ -16,7 +16,7 @@ pub(crate) fn can_retreat(state: &State) -> bool {
     let active = state.get_active(state.current_player);
 
     // Check if active card has CardEffect::NoRetreat
-    let has_no_retreat_effect = active.get_active_effects().contains(&CardEffect::NoRetreat);
+    let has_no_retreat_effect = active.has_active_effect(|effect| *effect == CardEffect::NoRetreat);
 
     // Check if active card is a Fossil (Fossils can never retreat)
     let is_fossil = active.is_fossil();
@@ -143,6 +143,17 @@ pub(crate) fn get_current_retreat_cost_at(
     get_retreat_cost_for_player_internal(state, player, card, is_active, is_active)
 }
 
+/// The length of [`get_board_retreat_cost_for_player`]'s cost, without building it: the evaluator
+/// reads it for each Active at every leaf.
+pub(crate) fn get_board_retreat_cost_len_for_player(state: &State, player: usize, card: &PlayedCard) -> usize {
+    match retreat_cost_changes(state, player, card, false, true) {
+        Some((removed, added)) => {
+            card.card.retreat_cost_slice().map_or(0, |printed| printed.len().saturating_sub(removed)) + added
+        }
+        None => 0,
+    }
+}
+
 fn get_retreat_cost_for_player_internal(
     state: &State,
     player: usize,
@@ -150,33 +161,53 @@ fn get_retreat_cost_for_player_internal(
     include_temporary_turn_discounts: bool,
     is_active: bool,
 ) -> Vec<EnergyType> {
+    let Some((removed, added)) =
+        retreat_cost_changes(state, player, card, include_temporary_turn_discounts, is_active)
+    else {
+        return vec![];
+    };
+    let printed = card.card.retreat_cost_slice().unwrap_or(&[]);
+    let mut cost = printed[..printed.len().saturating_sub(removed)].to_vec();
+    cost.extend(std::iter::repeat_n(EnergyType::Colorless, added));
+    cost
+}
+
+/// What changes `card`'s printed Retreat Cost where it sits: how many Energy come off its end, and
+/// how many [C] then go on. `None` for a free retreat, and for a card with no Retreat Cost.
+fn retreat_cost_changes(
+    state: &State,
+    player: usize,
+    card: &PlayedCard,
+    include_temporary_turn_discounts: bool,
+    is_active: bool,
+) -> Option<(usize, usize)> {
     if let Card::Pokemon(pokemon_card) = &card.card {
         if matches!(
             get_in_play_ability_mechanic(state, card),
             Some(AbilityMechanic::NoRetreatIfHasEnergy)
         ) && !card.attached_energy.is_empty()
         {
-            return vec![];
+            return None;
         }
         if has_no_retreat_cost_ability(state, player, card, is_active) {
-            return vec![];
+            return None;
         }
-        let mut normal_cost = pokemon_card.retreat_cost.clone();
+        let mut removed = 0usize;
         if has_tool(card, CardId::A4a067InflatableBoat)
             && state.pokemon_is_type(card, EnergyType::Water)
         {
-            for _ in 0..tool_count(card, CardId::A4a067InflatableBoat) { normal_cost.pop(); }
+            removed += tool_count(card, CardId::A4a067InflatableBoat) as usize;
         }
         if has_tool(card, CardId::B2a087BigAirBalloon) && pokemon_card.stage == 2 {
-            return vec![];
+            return None;
         }
         if pokemon_card.stage == 0 {
-            for _ in 0..tool_count(card, CardId::B3b064SmallBalloon) { normal_cost.pop(); }
+            removed += tool_count(card, CardId::B3b064SmallBalloon) as usize;
         }
         // Implement Retreat Cost Modifiers here
         let mut to_subtract = if include_temporary_turn_discounts {
             state
-                .get_current_turn_effects()
+                .current_turn_effects()
                 .iter()
                 .filter(|x| {
                     player == state.current_player
@@ -191,33 +222,23 @@ fn get_retreat_cost_for_player_internal(
             0
         };
 
-        // Shaymin's Sky Support: As long as this Pokémon is on your Bench, your Active Basic Pokémon's Retreat Cost is 1 less.
-        if pokemon_card.stage == 0 && is_active {
-            // Only affects Basic Pokemon
-            let current_player = player;
-            for (_idx, benched_pokemon) in state.enumerate_bench_pokemon(current_player) {
-                if matches!(
-                    get_in_play_ability_mechanic(state, benched_pokemon),
-                    Some(
-                        AbilityMechanic::ReduceRetreatCostOfYourActiveBasicFromBench { amount: 1 }
-                    )
-                ) {
-                    to_subtract += 1;
-                }
-            }
-        }
         if is_active {
-            let active_energy_types = state.pokemon_energy_types(card);
             let current_player = player;
             for (_idx, benched_pokemon) in state.enumerate_bench_pokemon(current_player) {
-                if let Some(AbilityMechanic::ReduceRetreatCostOfYourActiveTypedFromBench {
-                    energy_type,
-                    amount,
-                }) = get_in_play_ability_mechanic(state, benched_pokemon)
-                {
-                    if active_energy_types.contains(energy_type) {
+                match get_in_play_ability_mechanic(state, benched_pokemon) {
+                    // Shaymin's Sky Support: As long as this Pokémon is on your Bench, your Active Basic Pokémon's Retreat Cost is 1 less.
+                    Some(AbilityMechanic::ReduceRetreatCostOfYourActiveBasicFromBench { amount: 1 })
+                        if pokemon_card.stage == 0 =>
+                    {
+                        to_subtract += 1;
+                    }
+                    Some(AbilityMechanic::ReduceRetreatCostOfYourActiveTypedFromBench {
+                        energy_type,
+                        amount,
+                    }) if state.pokemon_is_type(card, *energy_type) => {
                         to_subtract += *amount as u8;
                     }
+                    _ => {}
                 }
             }
         }
@@ -234,31 +255,29 @@ fn get_retreat_cost_for_player_internal(
         }
 
         // Peculiar Plaza: Psychic Pokemon retreat cost is 2 less
-        to_subtract += state
-            .pokemon_energy_types(card)
-            .into_iter()
-            .map(|energy_type| get_peculiar_plaza_retreat_reduction(state, energy_type))
-            .max()
-            .unwrap_or(0);
+        if state.active_stadium.is_some() {
+            to_subtract += state
+                .pokemon_energy_types(card)
+                .into_iter()
+                .map(|energy_type| get_peculiar_plaza_retreat_reduction(state, energy_type))
+                .max()
+                .unwrap_or(0);
+        }
 
         // Retreat Effects accumulate so we add them.
-        for _ in 0..to_subtract {
-            normal_cost.pop(); // Remove one colorless energy from retreat cost
-        }
+        removed += to_subtract as usize; // Remove one colorless energy from retreat cost for each
 
         // Oranguru's Primate's Trap: "its Retreat Cost is 1 [C] more", stored on the Pokémon
         // itself. Added after the reductions so it can't be cancelled out of existence by a pop.
         let extra_retreat_cost: u8 = card
-            .get_active_effects()
+            .get_effects()
             .iter()
-            .filter_map(|effect| match effect {
+            .filter_map(|(effect, _)| match effect {
                 CardEffect::IncreasedRetreatCost { amount } => Some(*amount),
                 _ => None,
             })
             .sum();
-        for _ in 0..extra_retreat_cost {
-            normal_cost.push(EnergyType::Colorless);
-        }
+        let mut added = extra_retreat_cost as usize;
 
         // Ariados Trap Territory: "Your opponent's Active Pokémon's Retreat Cost is 1 more." Each
         // Ariados in the OPPONENT's play adds its own 1, as the text on each says (Recording_QA
@@ -272,7 +291,7 @@ fn get_retreat_cost_for_player_internal(
                     get_in_play_ability_mechanic(state, pokemon),
                     Some(AbilityMechanic::IncreaseRetreatCostForOpponentActive { amount: 1 })
                 ) {
-                    normal_cost.push(EnergyType::Colorless);
+                    added += 1;
                     break;
                 }
             }
@@ -281,16 +300,14 @@ fn get_retreat_cost_for_player_internal(
                 if let Some(AbilityMechanic::IncreaseRetreatCostForOpponentActive { amount }) =
                     get_in_play_ability_mechanic(state, pokemon)
                 {
-                    for _ in 0..*amount {
-                        normal_cost.push(EnergyType::Colorless);
-                    }
+                    added += *amount as usize;
                 }
             }
         }
 
-        normal_cost
+        Some((removed, added))
     } else {
-        vec![]
+        None
     }
 }
 
