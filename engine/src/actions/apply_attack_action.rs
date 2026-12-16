@@ -7192,6 +7192,11 @@ fn devolve_opponent_active(damage: u32) -> AttackOutcomes {
         devolved.attached_energy = active.attached_energy.clone();
         devolved.attached_tools = active.attached_tools.clone();
         devolved.cards_behind = active.cards_behind.clone();
+        // A Giant Bomb this attack's damage has set off stays attached and still answers, as a Rocky Helmet
+        // does (`handle_attack_retaliation`).
+        if active.remove_effect(&CardEffect::GiantBombSetOff) {
+            devolved.add_effect(CardEffect::GiantBombSetOff, 0);
+        }
 
         state.in_play_pokemon[opponent][0] = Some(devolved);
         state.hands[opponent].push(top_card);

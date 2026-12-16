@@ -404,6 +404,42 @@ fn giant_bomb_goes_off_after_the_attack_has_moved_its_holder_to_the_bench() {
     assert_eq!(hps(&game, 0), vec![100 - 80]);
 }
 
+/// Celebi's Temporal Leaves does 40, raised by two Togekiss (+60) and Weakness (+20) to 120 on Palossand,
+/// and devolves it. The Tool stays attached, and its holder took the 120 in the Active Spot. A Palossand
+/// with no card under it is not devolved, and answers the same.
+#[test]
+fn giant_bomb_goes_off_after_the_attack_has_devolved_its_holder() {
+    let celebi = CardId::A4a006Celebi;
+    for devolves in [true, false] {
+        for (tool, left) in [(CardId::A2148RockyHelmet, 50), (BOMB, 0)] {
+            let mut palossand = with_tool(mon(CardId::C2059Palossand), tool);
+            if devolves {
+                palossand.cards_behind = cards(&[CardId::C2058Sandygast]);
+            }
+            let mut game = game_of(
+                0,
+                vec![
+                    mon(celebi).with_energy(vec![Grass; 2]),
+                    mon(CardId::C2041Togekiss),
+                    mon(CardId::C2041Togekiss),
+                ],
+                vec![palossand, wailord()],
+            );
+            attack(&mut game, 0, celebi);
+            let state = game.get_state_clone();
+            assert_eq!(state.hands[1].len(), usize::from(devolves));
+            // Sandygast has fewer than 120 HP, so devolving Knocks it out.
+            let (ours, theirs) = (u8::from(devolves), u8::from(left == 0));
+            assert_eq!(state.points, [ours, theirs], "{tool:?} {devolves}");
+            let still_there = state
+                .enumerate_in_play_pokemon(0)
+                .find(|(_, pokemon)| pokemon.get_name() == "Celebi")
+                .map_or(0, |(_, pokemon)| pokemon.get_remaining_hp());
+            assert_eq!(still_there, left, "{tool:?} {devolves}");
+        }
+    }
+}
+
 /// Rocky Helmet and Giant Bomb on one Pokémon (Revavroom's Dual Customization), and two Giant Bombs:
 /// each Tool does its own damage.
 #[test]
