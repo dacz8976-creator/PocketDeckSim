@@ -4008,5 +4008,16 @@ pub static EFFECT_MECHANIC_MAP: LazyLock<HashMap<&'static str, Mechanic>> = Lazy
         },
     );
 
+    // Sinistea (C2 048) - Dual Draw
+    map.insert(
+        "Each player draws a card.",
+        Mechanic::EachPlayerDraws { amount: 1 },
+    );
+    // Polteageist (C2 049 / 094) - Poltergeist
+    map.insert(
+        "Look at your opponent's hand, and this attack does 40 damage for each Trainer card you find there.",
+        Mechanic::LookAtOpponentHandDamagePerTrainer { damage_per_trainer: 40 },
+    );
+
     map
 });

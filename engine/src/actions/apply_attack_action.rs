@@ -782,6 +782,17 @@ fn forecast_effect_attack_by_mechanic(
         Mechanic::InflictStatusIfMovedFromBench { conditions } => {
             inflict_status_if_moved_from_bench_attack(state, attack, conditions.clone())
         }
+        Mechanic::EachPlayerDraws { amount } => {
+            each_player_draws_attack(attack.fixed_damage, *amount)
+        }
+        Mechanic::LookAtOpponentHandDamagePerTrainer { damage_per_trainer } => {
+            look_at_opponent_hand_damage_per_trainer(
+                acting_player,
+                state,
+                attack,
+                *damage_per_trainer,
+            )
+        }
         Mechanic::ChooseStatusToInflict { options } => {
             damage_and_choose_status_attack(attack.fixed_damage, options.clone())
         }
@@ -3663,6 +3674,51 @@ fn draw_and_damage_outcome(damage: u32, amount: u8) -> AttackOutcomes {
             .move_generation_stack
             .push((action.actor, vec![SimpleAction::DrawCard { amount }]));
     })
+}
+
+/// Sinistea - Dual Draw. Both draws are part of the attack, not queued `DrawCard` actions, so the
+/// opponent has nothing to decide and a bot's search can go past the attack: an Unknown card drawn
+/// from the opponent's hidden deck stays Unknown in their hand.
+fn each_player_draws_attack(damage: u32, amount: usize) -> AttackOutcomes {
+    active_damage_effect_doutcome(damage, move |_, state, action| {
+        for player in [action.actor, 1 - action.actor] {
+            for _ in 0..amount {
+                state.maybe_draw_card(player);
+            }
+        }
+    })
+}
+
+/// Polteageist - Poltergeist: `damage_per_trainer` for each Trainer card in the opponent's hand, a
+/// Fossil included (rules/01: an Item card). The look comes before the damage, so a card the
+/// opponent draws for the Knock Out is not among those the attacker saw.
+fn look_at_opponent_hand_damage_per_trainer(
+    acting_player: usize,
+    state: &State,
+    attack: &Attack,
+    damage_per_trainer: u32,
+) -> AttackOutcomes {
+    let trainers = state.hands[1 - acting_player]
+        .iter()
+        .filter(|card| matches!(card, Card::Trainer(_)))
+        .count() as u32;
+    let cause = attack.title.clone();
+    AttackOutcomes::single(AttackOutcome::effect_then_damage(
+        move |_, state, action| {
+            let opponent = 1 - action.actor;
+            let cards = state.hands[opponent].clone();
+            state
+                .private_reveal_events
+                .push(crate::state::PrivateRevealEvent {
+                    viewer: action.actor,
+                    zone_owner: opponent,
+                    cause: cause.clone(),
+                    kind: crate::state::PrivateRevealKind::WholeHand,
+                    cards,
+                });
+        },
+        vec![(trainers * damage_per_trainer, true, 0)],
+    ))
 }
 
 fn heal_one_your_pokemon_attack(amount: u32) -> AttackOutcomes {

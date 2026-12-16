@@ -1226,4 +1226,17 @@ pub enum Mechanic {
     InflictStatusIfMovedFromBench {
         conditions: Vec<StatusCondition>,
     },
+    /// Sinistea's Dual Draw (C2 048): "Each player draws a card." Each draw is skipped at a 10-card hand
+    /// or with an empty deck, as any draw is.
+    EachPlayerDraws {
+        amount: usize,
+    },
+    /// Polteageist's Poltergeist (C2 049, C2 094): "Look at your opponent's hand, and this attack does
+    /// 40 damage for each Trainer card you find there." The attack's `fixed_damage` is the per-card
+    /// amount, so it is not added as a base. The look is recorded for the attacker as a whole-hand
+    /// reveal. Until then the hand is hidden: `observation::hidden_continuation_reason` stops a bot's
+    /// search at this attack, by its text.
+    LookAtOpponentHandDamagePerTrainer {
+        damage_per_trainer: u32,
+    },
 }

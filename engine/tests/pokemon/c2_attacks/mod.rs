@@ -17,6 +17,7 @@ use EnergyType::{Colorless, Darkness, Fighting, Fire, Grass, Lightning, Metal, P
 
 mod kingdra_and_raichu;
 mod reused_mechanics;
+mod sinistea_and_polteageist;
 
 fn ready(id: CardId, energy: &[EnergyType]) -> PlayedCard {
     PlayedCard::from_id(id).with_energy(energy.to_vec())
