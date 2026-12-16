@@ -21,6 +21,7 @@ mod lechonk;
 mod pidgeot;
 mod reused_mechanics;
 mod sinistea_and_polteageist;
+mod togekiss;
 mod venomoth;
 
 fn ready(id: CardId, energy: &[EnergyType]) -> PlayedCard {

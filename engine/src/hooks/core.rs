@@ -2372,7 +2372,8 @@ fn has_non_power_unown_in_play(state: &State, player: usize) -> bool {
 
 /// Every damage bonus the *attacker's board* grants to an active-to-active attack, summed over the
 /// attacking player's in-play Pokémon: the type-boost abilities (Lucario's Fighting Coach,
-/// Aegislash's Royal Command), Unown's POWER, and Politoed's Lordly Cheering. Each of these is
+/// Aegislash's Royal Command), Unown's POWER, Politoed's Lordly Cheering, and Togekiss's Cheering
+/// Tailwind (an attacker whose stage in play is Basic). Each of these is
 /// printed on a Pokémon other than (or as well as) the attacker, so none can be read off the
 /// attacker's own ability the way `get_ability_damage_increase` does.
 fn get_board_ability_damage_bonus(
@@ -2411,6 +2412,12 @@ fn get_board_ability_damage_bonus(
                 }
                 AbilityMechanic::UnownPower { amount } if power_unown_enabled => {
                     debug!("Unown POWER: Increasing damage by {amount}");
+                    bonus += amount;
+                }
+                AbilityMechanic::IncreaseDamageForBasicInPlay { amount }
+                    if get_stage(attacking_pokemon) == BASIC_STAGE =>
+                {
+                    debug!("Cheering Tailwind: Increasing damage by {amount}");
                     bonus += amount;
                 }
                 // "As long as this Pokémon is on your Bench" — idx 0 is the Active Spot.

@@ -473,6 +473,9 @@ fn forecast_ability_by_mechanic(
         AbilityMechanic::DamageEachDamagedOpponentPokemon { amount } => {
             damage_each_damaged_opponent(in_play_idx, *amount)
         }
+        AbilityMechanic::IncreaseDamageForBasicInPlay { .. } => {
+            panic!("IncreaseDamageForBasicInPlay is a passive ability")
+        }
     }
 }
 

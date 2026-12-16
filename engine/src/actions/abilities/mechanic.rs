@@ -776,6 +776,12 @@ pub enum AbilityMechanic {
     DamageEachDamagedOpponentPokemon {
         amount: u32,
     },
+    /// Togekiss's Cheering Tailwind (C2 041, C2 093): "As long as this Pokémon is in play, attacks used
+    /// by your Basic Pokémon do +30 damage to your opponent's Active Pokémon." Each copy adds its own
+    /// 30. Passive, in `hooks::core::get_board_ability_damage_bonus`.
+    IncreaseDamageForBasicInPlay {
+        amount: u32,
+    },
 }
 
 /// What sets off a [`AbilityMechanic::RandomEvolutionFromDeck`] ability.

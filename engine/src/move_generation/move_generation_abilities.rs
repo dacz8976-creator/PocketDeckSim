@@ -303,6 +303,7 @@ fn can_use_ability_by_mechanic(
                     .enumerate_in_play_pokemon(opponent)
                     .any(|(_, pokemon)| pokemon.is_damaged())
         }
+        AbilityMechanic::IncreaseDamageForBasicInPlay { .. } => false, // Passive ability
     }
 }
 

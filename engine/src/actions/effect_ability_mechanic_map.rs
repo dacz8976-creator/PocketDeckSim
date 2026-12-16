@@ -939,6 +939,11 @@ pub static EFFECT_ABILITY_MECHANIC_MAP: LazyLock<HashMap<&'static str, AbilityMe
             "Once during your turn, you may use this Ability. Do 10 damage to each of your opponent's Pokémon that has damage on it.",
             AbilityMechanic::DamageEachDamagedOpponentPokemon { amount: 10 },
         );
+        // Togekiss (C2 041 / 093) - Cheering Tailwind
+        map.insert(
+            "As long as this Pokémon is in play, attacks used by your Basic Pokémon do +30 damage to your opponent's Active Pokémon.",
+            AbilityMechanic::IncreaseDamageForBasicInPlay { amount: 30 },
+        );
 
         map
     });
