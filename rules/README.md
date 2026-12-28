@@ -29,8 +29,7 @@ brought in line with it on 2026-09-21, and the opening-hand line was updated on 
   target a full-HP Pokémon except Pokémon Center Lady on one with a Special Condition. T2 (Dustin): your last Pokémon
   taking his 3rd point while being Knocked Out in the same attack; the result overlay showed **Tie**. The opponent still had Pokémon; its final 2 points are inferred from the ex Knock Out, not read on the overlay. This was one observed video seat; both-seat engine fixtures are regression coverage.
 - **Review of rules1 (`10`):** historical review of that release, including findings later corrected in rules3: R1 fixed the Cubone/Clefable/Bonsly attack-reduction target and R2/M7 added player-selected Energy discards.
-- **Still open** (`05_open_questions.md`, tests in `08`): Checkup double-KO promotion order (#21); a card returning to a
-  full hand (#9); Weakness on an attack debuffed to 0 (#11); Heavy Helmet with a changed Retreat Cost (#19); turn-limit
+- **Still open** (`05_open_questions.md`, tests in `08`): Checkup double-KO promotion order (#21); Weakness on an attack debuffed to 0 (#11); Heavy Helmet with a changed Retreat Cost (#19); turn-limit
   timing (#22).
 
 ## Files
@@ -89,7 +88,7 @@ tutorial/UI strings · [OBSERVED] seen in Dustin's recorded games · [COMMUNITY]
    attack leaves (Cursed Jewel and four more) **is** damage from an attack, in every situation [DUSTIN, Oct 20; `02` §4].
 10. **Energy:** unattached Energy is discarded at end of turn; card effects that attach from the Zone don't use the
     once-per-turn attachment [COMMUNITY + OBSERVED]. Both players see both "next" Energies.
-11. **Hand limit 10:** draws past 10 are skipped (card stays in deck); an empty deck is never a loss [IN-GAME TEXT].
+11. **Hand limit 10:** a card that would be the 11th doesn't move, however it would get there: a draw is skipped (card stays in deck), a return to a full hand doesn't happen [DUSTIN, Dec 21]; an empty deck is never a loss [IN-GAME TEXT].
 12. **Special Conditions [OFFICIAL, in-app Tips]:** only the Active can have them; Asleep/Paralyzed/Confused replace each other; Poison and Burn stack with anything; Confused
     Tails = attack doesn't happen, no self-damage; Sleep flips at the very next Checkup (can wake before its own turn);
     Paralysis lasts through the victim's next turn; moving to the Bench or evolving cures everything; healing doesn't.

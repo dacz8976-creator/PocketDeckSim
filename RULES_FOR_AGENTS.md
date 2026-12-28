@@ -41,7 +41,9 @@ recordings and his statements; opening-hand line updated 2026-09-22 with Dustin'
   can any attack whose cost a card effect has paid).
 - Every turn, in this order: draw 1 → then any order of: attach the turn's energy to one of
   your Pokémon (once; unattached energy is discarded at end of turn — Bulbapedia and
-  community guides), play Basics to the
+  community guides; Dustin, Nov 26, 2026: it "does get discarded", and "Discard pile is where
+  things are discarded", so it goes to the Energy discard pile, which the engine does not do
+  yet, `rules/05` #36), play Basics to the
   Bench, evolve, play Items (no limit), play **one Supporter** per turn, attach Tools (one per
   Pokémon), play a Stadium (one per turn; one in play at a time; can't play one with the same name as the one in play; playing one replaces the one in play, including your opponent's — Dustin, 2026-09-16), use Abilities,
   **retreat once per turn** (discard energy equal to the Retreat Cost) → attack, which ends the
@@ -55,8 +57,8 @@ recordings and his statements; opening-hand line updated 2026-09-22 with Dustin'
   under Bounded Field did 60×2−50 = 70): the attack's damage → the attacker's own boosts and
   debuffs → Weakness → the defender's reductions (Tools, "takes −X"), never below 0. An attack that
   does 0 on its own gets no Weakness. The damage order was repaired in rules1 and remains fixed
-  in active rules4. Whether Weakness applies after an attacker-side debuff reduces damage to 0
-  remains open (`rules/05` #11).
+  in active rules4. An attack that an attacker-side debuff cuts to 0 does 0 and gets no Weakness
+  (recorded Oct 19 and 20; engine since main-4d48844; `rules/05` #11, settled).
 - **Bench damage:** a boost reaches Benched targets only if its text says "your opponent's
   Pokémon", not "…Active Pokémon".
 - **Knock Outs during your turn** (Ability damage, removing a Tool or Stadium HP bonus) count at
